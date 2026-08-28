@@ -1,4 +1,4 @@
-# End-to-End Scalable AML Fraud Detection Pipeline
+# AML Fraud Detection Pipeline
 
 ## 1. Problem Statement
 Money laundering and financial crime detection require capturing temporal account-level behavioral patterns and network velocity signals across high-volume transaction data. Standard single-transaction row classification fails to identify layering schemes, mule accounts, and cyclic funds movement. This project implements a scalable machine learning pipeline that ingests raw financial transaction logs, computes rolling account-level features using PySpark, trains and evaluates binary fraud classifiers using temporal cross-validation, and exposes real-time predictions with SHAP explainability via a containerized REST API.
