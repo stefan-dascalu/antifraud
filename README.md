@@ -55,7 +55,8 @@ FastAPI Microservice (SHAP Explanations + NLP Narrative) + Docker + GitHub Actio
 ### Verified GCP Dataproc & Cloud Storage Execution
 The ingestion and PySpark feature extraction pipeline has been deployed and verified live on **Google Cloud Storage (GCS)** and managed **GCP Dataproc** clusters using the submission script [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) and Infrastructure-as-Code via [`terraform/main.tf`](terraform/main.tf).
 
-* **GCP Infrastructure Setup**: Verified under project `antifraud-demo-123` with an active GCP Billing Account (`01C7E6-C2FA92-D4B7FE`).
+* **GCP Infrastructure Setup**: Verified under project `antifraud-demo-123` with an active GCP Billing Account.
+
 * **Verified Live Job Execution**:
   * Job ID `a71449389a064a26858ca6c258122f6e`: Status `DONE` (executed PySpark feature engineering on a single-node `e2-standard-2` cluster in `us-east1`).
   * Output Verification: Output snappy Parquet feature store verified at `gs://antifraud-data-antifraud-demo-123/processed/features.parquet/`.
