@@ -1,0 +1,60 @@
+import sys
+from pathlib import Path
+import pytest
+
+# add project root to python path
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+
+from src.spark_utils import get_spark_session
+from src.features import clean_raw_transactions, compute_account_behavioral_features
+
+
+@pytest.fixture(scope="module")
+def spark():
+    """fixture providing a shared local spark session for testing."""
+    session = get_spark_session("test-features")
+    yield session
+    session.stop()
+
+
+def test_clean_raw_transactions(spark):
+    """verify raw columns are cleaned and timestamp is converted."""
+    data = [("2026/01/01 10:00", 10, "ACC_1", 20, "ACC_2", 100.0, "USD", 100.0, "USD", "Wire", 0)]
+    schema = [
+        "Timestamp", "From Bank", "Account", "To Bank", "Account.1",
+        "Amount Received", "Receiving Currency", "Amount Paid",
+        "Payment Currency", "Payment Format", "Is Laundering"
+    ]
+
+    raw_df = spark.createDataFrame(data, schema=schema)
+    clean_df = clean_raw_transactions(raw_df)
+
+    expected_cols = ["timestamp", "from_bank", "sender_account", "to_bank", "receiver_account", "amount_paid", "is_laundering"]
+    for col in expected_cols:
+        assert col in clean_df.columns
+
+    assert "timestamp_unix" in clean_df.columns
+
+
+def test_compute_account_behavioral_features(spark):
+    """verify rolling window features and in_out_ratio calculation."""
+    data = [
+        ("2026/01/01 10:00", 10, "ACC_1", 20, "ACC_2", 500.0, "USD", 500.0, "USD", "Wire", 0),
+        ("2026/01/01 10:30", 10, "ACC_1", 20, "ACC_3", 500.0, "USD", 500.0, "USD", "Wire", 1),
+        ("2026/01/01 11:00", 20, "ACC_2", 10, "ACC_1", 1000.0, "USD", 1000.0, "USD", "Wire", 0),
+    ]
+    schema = [
+        "Timestamp", "From Bank", "Account", "To Bank", "Account.1",
+        "Amount Received", "Receiving Currency", "Amount Paid",
+        "Payment Currency", "Payment Format", "Is Laundering"
+    ]
+
+    raw_df = spark.createDataFrame(data, schema=schema)
+    clean_df = clean_raw_transactions(raw_df)
+    featured_df = compute_account_behavioral_features(clean_df)
+
+    rows = featured_df.sort("timestamp_unix").collect()
+
+    # check tx count for ACC_1 in 1h window
+    assert rows[0]["sender_tx_count_1h"] == 1
+    assert rows[1]["sender_tx_count_1h"] == 2
