@@ -18,7 +18,7 @@ def test_health_endpoint():
 
 
 def test_predict_legitimate_transaction():
-    """verify prediction on clean low-risk transaction."""
+    """verify prediction on clean low-risk transaction with narrative explanation."""
     with TestClient(app) as test_client:
         payload = {
             "amount_paid": 50.0,
@@ -36,11 +36,14 @@ def test_predict_legitimate_transaction():
         assert "fraud_score" in data
         assert "is_flagged" in data
         assert "shap_explanations" in data
+        assert "narrative_explanation" in data
+        assert isinstance(data["narrative_explanation"], str)
+        assert len(data["narrative_explanation"]) > 10
         assert data["status"] in ["APPROVED", "ALERT"]
 
 
 def test_predict_suspicious_transaction():
-    """verify prediction payload parsing and response structure on suspicious input."""
+    """verify prediction payload parsing, response structure, and natural language explanation."""
     with TestClient(app) as test_client:
         payload = {
             "amount_paid": 20000.0,
@@ -57,3 +60,5 @@ def test_predict_suspicious_transaction():
 
         assert data["fraud_score"] >= 0.0
         assert isinstance(data["shap_explanations"], dict)
+        assert "narrative_explanation" in data
+        assert "Primary risk driver" in data["narrative_explanation"] or "APPROVED" in data["narrative_explanation"]
