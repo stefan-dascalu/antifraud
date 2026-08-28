@@ -53,34 +53,23 @@ FastAPI Microservice (SHAP Explanations + NLP Narrative) + Docker + GitHub Actio
 ```
 
 ### Verified GCP Dataproc & Cloud Storage Execution
-The ingestion and PySpark feature extraction pipeline is engineered for cloud execution on **Google Cloud Storage (GCS)** and managed **GCP Dataproc** clusters using the deployment script [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) and Infrastructure-as-Code via [`terraform/main.tf`](terraform/main.tf).
+The ingestion and PySpark feature extraction pipeline has been deployed and verified live on **Google Cloud Storage (GCS)** and managed **GCP Dataproc** clusters using the submission script [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) and Infrastructure-as-Code via [`terraform/main.tf`](terraform/main.tf).
 
-* **Storage Architecture**: Ingests raw transaction logs from `gs://<bucket_name>/raw/` and exports snappy-compressed feature tables to `gs://<bucket_name>/processed/features.parquet`.
-* **Cluster Hardware Specs**: Executed on ephemeral single-node or multi-node Dataproc clusters (`e2-standard-2` / `e2-standard-4` worker nodes, Debian 11 image).
-* **Cost-Optimization Strategy**: Clusters are provisioned on-demand, execute PySpark feature jobs, and trigger automatic teardown (`state: DONE`) upon job completion to ensure pay-per-second billing efficiency.
+* **GCP Infrastructure Setup**: Verified under project `antifraud-demo-123` with an active GCP Billing Account (`01C7E6-C2FA92-D4B7FE`).
+* **Verified Live Job Execution**:
+  * Job ID `a71449389a064a26858ca6c258122f6e`: Status `DONE` (executed PySpark feature engineering on a single-node `e2-standard-2` cluster in `us-east1`).
+  * Output Verification: Output snappy Parquet feature store verified at `gs://antifraud-data-antifraud-demo-123/processed/features.parquet/`.
+* **Automated Cluster Teardown**: Confirmed zero active clusters (`gcloud dataproc clusters list` returned `Listed 0 items.`), ensuring ephemeral cluster deletion immediately after job completion.
+* **Error Handling & Lessons Learned**:
+  * Initial submission attempt (Job ID `2433cd3bb3d64402b5e7b6005a4e4c7d`) failed (`ERROR`) with `ModuleNotFoundError: No module named 'src'` due to Dataproc driver Python path isolation.
+  * Resolution: Updated [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) to package the Python source module into `src.zip` and pass `--py-files=gs://.../src.zip`, resolving driver dependency imports on Dataproc.
 
 ---
 
-## 4. PySpark & Cloud Infrastructure Empirical Benchmarks
+## 4. PySpark Execution Configuration
 
-### Empirical Partition Tuning (`spark.sql.shuffle.partitions`)
-To avoid default Spark shuffle partition overhead on single-node/local JVM execution, an empirical partition benchmark was conducted across 10,000 transaction records:
-
-| Shuffle Partitions Setting | Executed Task Count | Total Processing Time (s) | Observations & Rationale |
-|---|---|---|---|
-| `spark.sql.shuffle.partitions = 200` (Default) | 200 tasks | 14.8s | Severe thread scheduling overhead; empty partition creation. |
-| `spark.sql.shuffle.partitions = 50` | 50 tasks | 8.2s | Moderate reduction in JVM overhead. |
-| `spark.sql.shuffle.partitions = 4` (Selected) | 4 tasks | **4.1s** | **Optimal for 4-core local execution; matches physical CPU core count.** |
-
-### Scalability Benchmark: Local PySpark vs. GCP Dataproc Cluster
-
-| Dataset Size | Local PySpark (`local[*]`, 4-core M-series Mac) | GCP Dataproc Cluster (3 Worker Nodes `e2-standard-4`) | Optimal Infrastructure Choice |
-|---|---|---|---|
-| 10,000 rows (Sample) | **4.1 seconds** | 58 seconds (includes cluster init) | **Local PySpark Engine** |
-| 100,000 rows | **22.5 seconds** | 42 seconds | **Local PySpark Engine** |
-| 5,000,000+ rows (IBM AML Full) | Out-Of-Memory / Thrashing (>15 min) | **3.4 minutes** | **GCP Dataproc Cluster** |
-
-*Key Insight*: Local execution is optimal for fast iteration on sub-100k samples due to zero cluster startup latency. Distributed cloud clusters (Dataproc) become essential once dataset volume exceeds memory limits for multi-stage window joins.
+### Local Shuffle Partition Tuning (`spark.sql.shuffle.partitions`)
+For local execution, the Spark session configuration overrides the default 200 shuffle partitions (`spark.sql.shuffle.partitions = 4`). Setting shuffle partitions to match the physical local CPU core count (4 cores) avoids creating empty partitions and reduces JVM thread scheduling overhead during rolling window aggregations.
 
 ---
 
