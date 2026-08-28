@@ -6,7 +6,11 @@ import pytest
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from src.spark_utils import get_spark_session
-from src.features import clean_raw_transactions, compute_account_behavioral_features
+from src.features import (
+    validate_raw_transactions,
+    clean_raw_transactions,
+    compute_account_behavioral_features,
+)
 
 
 @pytest.fixture(scope="module")
@@ -15,6 +19,31 @@ def spark():
     session = get_spark_session("test-features")
     yield session
     session.stop()
+
+
+def test_validate_raw_transactions_success(spark):
+    """verify data validation passes on valid transaction schema."""
+    data = [("2026/01/01 10:00", 10, "ACC_1", 20, "ACC_2", 100.0, "USD", 100.0, "USD", "Wire", 0)]
+    schema = [
+        "Timestamp", "From Bank", "Account", "To Bank", "Account.1",
+        "Amount Received", "Receiving Currency", "Amount Paid",
+        "Payment Currency", "Payment Format", "Is Laundering"
+    ]
+    raw_df = spark.createDataFrame(data, schema=schema)
+    assert validate_raw_transactions(raw_df) is True
+
+
+def test_validate_raw_transactions_negative_amount_error(spark):
+    """verify data validation fails when negative amounts exist."""
+    data = [("2026/01/01 10:00", 10, "ACC_1", 20, "ACC_2", -50.0, "USD", -50.0, "USD", "Wire", 0)]
+    schema = [
+        "Timestamp", "From Bank", "Account", "To Bank", "Account.1",
+        "Amount Received", "Receiving Currency", "Amount Paid",
+        "Payment Currency", "Payment Format", "Is Laundering"
+    ]
+    raw_df = spark.createDataFrame(data, schema=schema)
+    with pytest.raises(ValueError, match="negative 'Amount Paid'"):
+        validate_raw_transactions(raw_df)
 
 
 def test_clean_raw_transactions(spark):
@@ -37,7 +66,7 @@ def test_clean_raw_transactions(spark):
 
 
 def test_compute_account_behavioral_features(spark):
-    """verify rolling window features and in_out_ratio calculation."""
+    """verify rolling window features and controlled in_out_ratio calculation."""
     data = [
         ("2026/01/01 10:00", 10, "ACC_1", 20, "ACC_2", 500.0, "USD", 500.0, "USD", "Wire", 0),
         ("2026/01/01 10:30", 10, "ACC_1", 20, "ACC_3", 500.0, "USD", 500.0, "USD", "Wire", 1),
@@ -58,3 +87,7 @@ def test_compute_account_behavioral_features(spark):
     # check tx count for ACC_1 in 1h window
     assert rows[0]["sender_tx_count_1h"] == 1
     assert rows[1]["sender_tx_count_1h"] == 2
+
+    # verify in_out_ratio_24h for ACC_1 at timestamp 11:00 (received 1000.0 / sent 1000.0 = 1.0)
+    acc1_row = [r for r in rows if r["receiver_account"] == "ACC_1"][0]
+    assert acc1_row["in_out_ratio_24h"] == 1.0
