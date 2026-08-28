@@ -8,6 +8,10 @@ __pycache__/
 metastore_db/
 *.log
 
+# mlflow experiment tracking local store
+mlruns/
+mlartifacts/
+
 # data & model artifacts
 data/
 *.parquet
