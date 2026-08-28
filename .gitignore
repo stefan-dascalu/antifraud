@@ -1,0 +1,17 @@
+# python
+.venv/
+__pycache__/
+*.pyc
+
+# spark & temporary runtime files
+.spark-warehouse/
+metastore_db/
+*.log
+
+# data & model artifacts
+data/
+*.parquet
+*.pkl
+
+# project debrief planning notes
+AML-Fraud-Detection-Pipeline-Debrief.md
