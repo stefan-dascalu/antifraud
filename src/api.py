@@ -50,12 +50,44 @@ class TransactionPayload(BaseModel):
 
 
 class PredictionResponse(BaseModel):
-    """schema representing scoring output and SHAP explanations."""
+    """schema representing scoring output, SHAP explanations, and natural language narrative."""
 
     fraud_score: float
     is_flagged: bool
     status: str
     shap_explanations: Dict[str, float]
+    narrative_explanation: str
+
+
+def generate_narrative_explanation(
+    fraud_score: float, is_flagged: bool, shap_dict: Dict[str, float], payload: TransactionPayload
+) -> str:
+    """convert raw SHAP contribution vector into a human-readable natural language narrative."""
+    # sort features by positive risk contribution
+    sorted_features = sorted(shap_dict.items(), key=lambda x: x[1], reverse=True)
+    top_driver, top_val = sorted_features[0]
+
+    feature_descriptions = {
+        "amount_paid": f"a high transaction amount of ${payload.amount_paid:,.2f}",
+        "sender_tx_count_1h": f"an elevated 1-hour transaction velocity ({payload.sender_tx_count_1h} transfers)",
+        "sender_tx_count_24h": f"an intense 24-hour transaction velocity ({payload.sender_tx_count_24h} transfers)",
+        "sender_amount_sum_24h": f"a large cumulative 24-hour outbound volume of ${payload.sender_amount_sum_24h:,.2f}",
+        "receiver_amount_sum_24h": f"a large cumulative 24-hour inbound volume of ${payload.receiver_amount_sum_24h:,.2f}",
+        "in_out_ratio_24h": f"an abnormal pass-through in/out ratio of {payload.in_out_ratio_24h:.2f}",
+    }
+
+    primary_reason = feature_descriptions.get(top_driver, f"{top_driver}")
+
+    if is_flagged:
+        return (
+            f"ALERT: Transaction flagged with fraud risk score of {fraud_score:.2%}. "
+            f"Primary risk driver is {primary_reason}, indicating potential layering or mule account activity."
+        )
+    else:
+        return (
+            f"APPROVED: Transaction classified as legitimate (risk score: {fraud_score:.2%}). "
+            f"Account activity exhibits normal behavioral patterns."
+        )
 
 
 @app.get("/health")
@@ -106,9 +138,13 @@ def predict_fraud(payload: TransactionPayload) -> PredictionResponse:
     is_flagged = fraud_score >= 0.5
     status = "ALERT" if is_flagged else "APPROVED"
 
+    # generate natural language SHAP narrative
+    narrative = generate_narrative_explanation(fraud_score, is_flagged, shap_dict, payload)
+
     return PredictionResponse(
         fraud_score=round(fraud_score, 4),
         is_flagged=is_flagged,
         status=status,
         shap_explanations=shap_dict,
+        narrative_explanation=narrative,
     )
