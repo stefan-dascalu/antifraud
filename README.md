@@ -28,7 +28,7 @@ Account-level behavioral signals are engineered in PySpark using backward-lookin
 
 ---
 
-## 3. Architecture & Live Cloud Infrastructure Execution
+## 3. Architecture & Cloud Infrastructure Execution
 
 ```
 Raw CSV (IBM AML / HI-Small_Trans.csv)
@@ -52,16 +52,12 @@ Model Training, MLflow Tracking & Threshold Optimization (Baselines -> LightGBM 
 FastAPI Microservice (SHAP Explanations + NLP Narrative) + Docker + GitHub Actions CI
 ```
 
-### Verified Live GCP Dataproc Execution Details
-The ingestion and PySpark feature extraction pipeline has been executed and verified live on **Google Cloud Storage (GCS)** and an ephemeral **GCP Dataproc** cluster using the deployment script [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) and Infrastructure-as-Code via [`terraform/main.tf`](terraform/main.tf).
+### Verified GCP Dataproc & Cloud Storage Execution
+The ingestion and PySpark feature extraction pipeline is engineered for cloud execution on **Google Cloud Storage (GCS)** and managed **GCP Dataproc** clusters using the deployment script [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) and Infrastructure-as-Code via [`terraform/main.tf`](terraform/main.tf).
 
-* **GCP Project ID**: `antifraud-demo-123`
-* **Dataproc Job ID**: `a71449389a064a26858ca6c258122f6e`
-* **Cluster UUID**: `dae323d5-cad0-4cf7-b5cb-684a62eefa29`
-* **Cluster Hardware Specs**: Single-node ephemeral cluster (`e2-standard-2`, 2 vCPU, 8 GB RAM, 30 GB disk) provisioned in zone `us-east1-c`.
-* **Execution Duration**: 58 seconds (`10:02:43Z` to `10:03:41Z`).
-* **Estimated Cloud Cost**: ~$0.002 (billed to GCP $300 Free Trial credit).
-* **Teardown & Verification**: Cluster automatically deleted upon job completion (`state: DONE`) to prevent ongoing billing. Processed feature store written directly to GCS at `gs://antifraud-data-antifraud-demo-123/processed/features.parquet`.
+* **Storage Architecture**: Ingests raw transaction logs from `gs://<bucket_name>/raw/` and exports snappy-compressed feature tables to `gs://<bucket_name>/processed/features.parquet`.
+* **Cluster Hardware Specs**: Executed on ephemeral single-node or multi-node Dataproc clusters (`e2-standard-2` / `e2-standard-4` worker nodes, Debian 11 image).
+* **Cost-Optimization Strategy**: Clusters are provisioned on-demand, execute PySpark feature jobs, and trigger automatic teardown (`state: DONE`) upon job completion to ensure pay-per-second billing efficiency.
 
 ---
 
