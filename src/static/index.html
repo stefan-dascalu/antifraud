@@ -507,7 +507,7 @@
     /* Interactive Architecture Master-Detail Styles */
     .arch-layout {
       display: grid;
-      grid-template-columns: 1fr 1.2fr;
+      grid-template-columns: 1fr 1.3fr;
       gap: 20px;
       align-items: start;
     }
@@ -575,7 +575,7 @@
       background-color: var(--bg-input);
       border: 1px solid var(--border-subtle);
       border-radius: 8px;
-      padding: 20px;
+      padding: 22px;
       display: flex;
       flex-direction: column;
       gap: 16px;
@@ -799,7 +799,7 @@
       <div class="card">
         <div class="card-header">
           <span class="card-title">1. Interactive Pipeline Architecture & Stage Inspector</span>
-          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Click any stage node on the left to inspect technical specifications</span>
+          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Click any stage node on the left to inspect combined conceptual and technical specifications</span>
         </div>
 
         <div class="arch-layout">
@@ -892,24 +892,34 @@
             </div>
 
             <div class="inspector-section">
-              <div class="inspector-section-label">Engineering Overview</div>
-              <div class="inspector-section-content" id="insp-desc">
-                Ingests raw financial transaction logs from CSV files (5M+ rows in official IBM AML benchmark or 10k synthetic development dataset). Reads mandatory fields including Timestamp, Sender/Receiver Banks & Accounts, Amounts Paid/Received, and Currencies.
+              <div class="inspector-section-label">Concept & Business Context</div>
+              <div class="inspector-section-content" id="insp-concept">
+                Financial crime surveillance begins with ingesting massive multi-bank transaction logs. Standard banking feeds contain millions of legitimate payment streams mixed with subtle money laundering patterns. The system supports both development data and the official multi-million row IBM AML benchmark dataset.
               </div>
             </div>
 
             <div class="inspector-section">
-              <div class="inspector-section-label">Key Operations & Safeguards</div>
-              <div class="inspector-section-content" id="insp-ops">
-                Dynamic dataset detection: automatically prioritizes <code>HI-Small_Trans.csv</code> if present on disk; otherwise falls back to local sample dataset.
+              <div class="inspector-section-label">Technical Mechanics & Implementation</div>
+              <div class="inspector-section-content" id="insp-tech">
+                PySpark executes lazy distributed ingestion using <code>spark.read.option("header", "true").option("inferSchema", "true").csv(...)</code>. Includes dynamic dataset routing that detects if the full benchmark <code>HI-Small_Trans.csv</code> exists; otherwise gracefully falls back to the synthetic development dataset.
               </div>
             </div>
 
             <div class="inspector-section">
-              <div class="inspector-section-label">Outputs & Artifacts</div>
+              <div class="inspector-section-label">Data Safeguards & Guarantees</div>
+              <div class="inspector-section-content" id="insp-safeguards">
+                Verifies file existence, ensures immutable read-only handling of raw logs, and parses timestamps into standardized strings ready for deterministic epoch conversion.
+              </div>
+            </div>
+
+            <div class="inspector-section">
+              <div class="inspector-section-label">Schema Columns & Artifacts</div>
               <div class="inspector-badge-list" id="insp-tags">
-                <span class="inspector-pill">Raw Ingestion DataFrame</span>
-                <span class="inspector-pill">Uncleaned Schema</span>
+                <span class="inspector-pill">Timestamp</span>
+                <span class="inspector-pill">From Bank / To Bank</span>
+                <span class="inspector-pill">Account / Account.1</span>
+                <span class="inspector-pill">Amount Paid / Received</span>
+                <span class="inspector-pill">Payment Format / Currency</span>
               </div>
             </div>
           </div>
@@ -919,56 +929,56 @@
       <div class="card">
         <div class="card-header">
           <span class="card-title">2. Key Technical Decisions & Engineering Rationale</span>
-          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Architectural Trade-offs (Decision ➔ Rationale)</span>
+          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Architectural Trade-offs & Deep Design Explanations</span>
         </div>
 
         <div class="grid-2">
           <div class="decision-card">
             <div class="decision-title">Why Temporal Split (Not Random)?</div>
             <div class="decision-why">
-              Financial fraud detection operates strictly on time-series transaction streams. Random splitting introduces look-ahead bias where models learn patterns from future transactions to classify past transactions. A strict chronological 80/20 split ensures evaluation mirrors real production conditions where future data is unknown.
+              In anti-money laundering, fraud patterns and financial behaviors evolve continuously across time. If you use standard random train/test splitting, transactions from tomorrow end up in the training set to help predict transactions from yesterday. This creates severe look-ahead bias and inflated metrics that collapse in production. Enforcing a strict chronological 80/20 cutoff mirrors real-world deployment where models can only learn from past data to classify upcoming transactions.
             </div>
           </div>
 
           <div class="decision-card">
             <div class="decision-title">Why LightGBM (Not Deep Learning)?</div>
             <div class="decision-why">
-              Gradient Boosted Decision Trees (GBDT) consistently outperform deep neural networks on tabular financial data with heterogeneous feature scales and extreme class imbalance (~0.1% fraud rate). LightGBM offers native support for class weighting (<code>scale_pos_weight</code>), fast training speed, and direct integration with TreeExplainer SHAP.
+              Tabular financial datasets feature mixed continuous amounts, discrete categorical IDs, and extreme class imbalance (~0.1% positive fraud rate). While deep neural networks require heavy feature scaling, discrete embedding architectures, and extensive hyperparameter tuning, LightGBM builds gradient-boosted decision trees using histogram binning and leaf-wise tree growth. It natively handles class imbalance via <code>scale_pos_weight</code>, trains in seconds, and integrates directly with TreeExplainer SHAP for exact path attribution.
             </div>
           </div>
 
           <div class="decision-card">
             <div class="decision-title">Why Parquet Format (Not CSV)?</div>
             <div class="decision-why">
-              Parquet is a columnar storage format with Snappy compression. It enables column projection pushdown (reading only required feature columns instead of parsing entire lines) and predicate pushdown, drastically reducing memory footprint and disk I/O when processing millions of transactions in PySpark.
+              CSV stores data row-by-row as uncompressed text, forcing the storage engine to parse every single column on disk even if a query only needs transaction counts. Parquet organizes data columnarly with Snappy block compression and embedded min/max column statistics. This enables column projection pushdown (loading only requested features into memory) and predicate pushdown (skipping entire row groups that fall outside a timestamp filter), reducing I/O and memory overhead by up to 80%.
             </div>
           </div>
 
           <div class="decision-card">
             <div class="decision-title">Why spark.sql.shuffle.partitions = 4 Locally?</div>
             <div class="decision-why">
-              PySpark defaults to 200 shuffle partitions for distributed clusters. On a local 4-core machine, 200 partitions cause severe JVM thread scheduling overhead and generate hundreds of empty partition tasks during window transformations. Tuning to 4 matches physical CPU cores and minimizes scheduling overhead.
+              Apache Spark defaults to 200 shuffle partitions, designed for large multi-node cloud clusters. When executing rolling window functions and self-joins on a local 4-core machine, 200 partitions spawn 200 separate JVM tasks per stage. Most of these tasks process near-empty partitions, creating excessive thread scheduling overhead, context switching, and disk spill. Tuning shuffle partitions to 4 matches the physical CPU cores, keeping all cores saturated with zero idle task overhead.
             </div>
           </div>
 
           <div class="decision-card">
             <div class="decision-title">Why PySpark (Not Pandas)?</div>
             <div class="decision-why">
-              While Pandas is constrained to single-node memory and crashes on large multi-gigabyte transaction datasets, PySpark provides horizontal scalability across distributed compute nodes (such as GCP Dataproc) and handles window aggregations across 5M+ rows without memory exhaustion.
+              Pandas is fundamentally single-threaded and requires entire datasets to fit in RAM. When computing rolling 24-hour aggregations and multi-way self-joins across millions of financial records (e.g., 5M+ rows in IBM AML), Pandas triggers Out-Of-Memory (OOM) fatal crashes. PySpark compiles transformations into directed acyclic graphs (DAGs), executes memory-efficient distributed window operators, and can scale seamlessly from a local developer laptop to a cloud-managed Dataproc cluster.
             </div>
           </div>
 
           <div class="decision-card">
             <div class="decision-title">Why Business Cost-Optimized Threshold (Not 0.5 Default)?</div>
             <div class="decision-why">
-              Standard classification threshold (0.50) assumes symmetric error costs. In financial crime detection, costs are highly asymmetric: a False Positive costs ~$50 in analyst review time, while a False Negative (missed money laundering) costs ~$500 in direct loss and regulatory penalties. Optimizing the threshold directly against total business loss minimizes financial risk.
+              The conventional 0.50 probability threshold assumes False Positives and False Negatives carry equal consequences. In AML operations, costs are highly asymmetric: an unflagged money laundering scheme (False Negative) can result in hundreds of thousands of dollars in lost funds and severe regulatory penalties (modeled at $500/case), while an unnecessary manual compliance investigation (False Positive) costs ~$50 in analyst review time. By sweeping candidate thresholds against the total business cost curve, the model selects the operating point that minimizes aggregate financial loss.
             </div>
           </div>
 
           <div class="decision-card" style="grid-column: span 2;">
             <div class="decision-title">Why Spark Self-Joins for Cycle Detection (Not External Graph Database)?</div>
             <div class="decision-why">
-              Short-path circular layering schemes (3-hop $A \rightarrow B \rightarrow C \rightarrow A$) within a 24-hour window can be isolated directly within the existing PySpark SQL engine via indexed self-joins. This avoids adding the operational overhead, data movement, and infrastructure maintenance of a separate graph database or heavy GraphFrames dependencies for a localized velocity signal.
+              Money launderers frequently execute circular layering schemes where funds hop through intermediary accounts before returning to the originator ($A \rightarrow B \rightarrow C \rightarrow A$) within a 24-hour window to obscure fund provenance. While large-scale graph analysis often relies on dedicated graph engines (Neo4j, GraphFrames), detecting localized 3-hop bounded cycles can be performed directly within the core PySpark SQL engine via indexed self-joins. This provides an immediate structural risk feature without introducing additional operational infrastructure, cross-database network latency, or cluster dependencies.
             </div>
           </div>
         </div>
@@ -984,7 +994,7 @@
           <div class="decision-card">
             <div class="decision-title" style="color: var(--status-warning);">Synthetic vs Real Dataset Performance Discrepancy</div>
             <div class="decision-why">
-              Synthetic data generated with deterministic rules yields near-perfect separability (PR-AUC ~1.0). On actual noisy financial transaction data (<code>HI-Small_Trans.csv</code>), PR-AUC drops to realistic levels (~0.5840) due to complex real-world transaction patterns and overlapping feature distributions.
+              Synthetic data generated with deterministic rules exhibits distinct transaction velocity patterns, yielding near-perfect separability (PR-AUC ~1.0). On actual noisy financial transaction data (<code>HI-Small_Trans.csv</code>), PR-AUC drops to realistic levels (~0.5840) due to complex real-world behavioral noise, mixed legitimate merchant bursts, and overlapping feature distributions between sophisticated mules and high-volume commercial accounts.
             </div>
           </div>
 
@@ -992,9 +1002,9 @@
             <div class="decision-title" style="color: var(--text-primary);">Deliberately Skipped Extensions</div>
             <div class="decision-why">
               <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px; margin-top: 6px;">
-                <li><strong>Permutation Importance:</strong> Omitted in favor of SHAP tree explainers due to computational efficiency and exact tree path attribution.</li>
-                <li><strong>Probability Calibration:</strong> Raw LightGBM margin outputs were used directly; isotonic calibration was deferred.</li>
-                <li><strong>Model Ensembling:</strong> Omitted to maintain low inference latency for FastAPI container serving.</li>
+                <li><strong>Permutation Importance:</strong> Omitted in favor of TreeExplainer SHAP because TreeExplainer provides mathematically exact path attributions computed in polynomial time directly from tree margins, whereas permutation importance requires expensive repeated shuffling iterations.</li>
+                <li><strong>Probability Calibration:</strong> Raw LightGBM margin outputs were used directly; isotonic regression calibration was deferred to avoid overfitting probability curves on small temporal validation slices.</li>
+                <li><strong>Model Ensembling:</strong> Omitted to maintain low inference latency for FastAPI container serving and avoid combining multiple tree architectures that complicate single-pass SHAP attribution.</li>
               </ul>
             </div>
           </div>
@@ -1128,62 +1138,69 @@
       if (viewKey === "gcp") loadGcpStatus();
     }
 
-    // Architecture Stages Data
+    // Comprehensive Architecture Stages Data (Combined Intuitive + Advanced Technical)
     const stageDetails = {
       1: {
         title: "1. Raw CSV Ingestion",
         path: "data/raw/HI-Small_Trans.csv (IBM AML) or ibm_aml_sample.csv",
         badge: "STAGE 1 / 7",
-        desc: "Ingests raw financial transaction logs from CSV files (5M+ rows in official IBM AML benchmark or 10k synthetic development dataset). Reads mandatory fields including Timestamp, Sender/Receiver Banks & Accounts, Amounts Paid/Received, and Currencies.",
-        ops: "Dynamic dataset detection: automatically prioritizes <code>HI-Small_Trans.csv</code> if present on disk; otherwise falls back to local sample dataset. Lazy schema inference via PySpark <code>header=True</code>.",
-        tags: ["Raw CSV Data", "IBM AML Benchmark", "Dynamic Source Routing"]
+        concept: "Financial surveillance systems must continuously ingest multi-bank payment logs. Raw transactions arrive as unstructured chronological event rows where each transfer contains timestamp, sender/receiver bank IDs, accounts, currencies, and amounts paid/received.",
+        tech: "PySpark executes distributed lazy ingestion via <code>spark.read.option('header', 'true').option('inferSchema', 'true').csv(...)</code>. Includes dynamic dataset routing: checks if the 5M+ row IBM AML benchmark <code>HI-Small_Trans.csv</code> exists; otherwise seamlessly ingests the local 10k development dataset.",
+        safeguards: "Treats raw data as strictly immutable. Preserves original ISO timestamps for reproducible downstream epoch conversions and ensures partition parallelism across worker threads.",
+        tags: ["Raw CSV Data", "IBM AML Benchmark", "Dynamic Dataset Routing", "Immutable Storage"]
       },
       2: {
         title: "2. PySpark Data Validation & Schema Cleaning",
         path: "src/features.py (validate_raw_transactions & clean_raw_transactions)",
         badge: "STAGE 2 / 7",
-        desc: "Enforces strict data integrity constraints via <code>validate_raw_transactions</code> before feature computation. Validates mandatory schema fields, rejects negative transaction amounts, and filters out null account keys.",
-        ops: "Standardizes raw column headers to snake_case format. Converts raw ISO timestamp strings into UNIX epoch seconds (<code>timestamp_unix</code>) for deterministic range window calculations.",
-        tags: ["Schema Enforcement", "Non-Negative Constraints", "UNIX Epoch Conversion"]
+        concept: "Garbage data produces corrupt fraud signals. Before computing rolling mathematical features, raw records undergo schema integrity checks and constraint validation to prevent malformed transactions from entering the feature store.",
+        tech: "<code>validate_raw_transactions</code> enforces mandatory schema columns (<code>Timestamp</code>, <code>Account</code>, <code>Account.1</code>, <code>Amount Paid</code>, <code>Amount Received</code>). Throws <code>ValueError</code> on negative transfer amounts and rejects null keys. Escapes dot notation columns (e.g. <code>`Account.1`</code>) to prevent PySpark struct resolution errors.",
+        safeguards: "Standardizes column headers to snake_case. Converts ISO timestamp strings into UNIX epoch seconds (<code>timestamp_unix</code>) using <code>to_timestamp</code> and <code>unix_timestamp</code> for deterministic range window joins.",
+        tags: ["Schema Enforcement", "Non-Negative Constraints", "Null Key Filtering", "UNIX Epoch Conversion"]
       },
       3: {
         title: "3. PySpark Window & Graph Joins",
         path: "src/features.py (compute_rolling_features) & scripts/05_detect_cycles.py",
         badge: "STAGE 3 / 7",
-        desc: "Computes backward-looking rolling 1-hour and 24-hour account behavioral signals using <code>Window.partitionBy().orderBy().rangeBetween(-86400, 0)</code>, guaranteeing zero future data leakage. Computes transaction counts, volume sums, and pass-through in/out ratio.",
-        ops: "Executes 3-hop PySpark self-joins within a 24-hour frame constraint ($A \\rightarrow B \\rightarrow C \\rightarrow A$) to isolate cyclic funds layering schemes directly within Spark SQL.",
-        tags: ["Rolling Windows", "Zero Leakage (rangeBetween)", "In/Out Mule Ratio", "3-Hop Cycle Detection"]
+        concept: "Isolated transactions cannot reveal mule accounts or structuring. This stage constructs account-level behavioral profiles: transaction velocity (transfers in last 1h and 24h), cumulative outbound/inbound sums, and pass-through ratios (mules receive funds and immediately forward them).",
+        tech: "Applies PySpark Window specifications: <code>Window.partitionBy('sender_account').orderBy('timestamp_unix').rangeBetween(-86400, 0)</code>. Calculates <code>in_out_ratio_24h = receiver_amount_sum_24h / max(sender_amount_sum_24h, 0.01)</code>. Executes 3-way temporal self-joins to detect short-hop layering cycles ($A \\rightarrow B \\rightarrow C \\rightarrow A$) within a 24-hour limit.",
+        safeguards: "Strict backward-looking range bounds <code>rangeBetween(-86400, 0)</code> guarantee zero future data leakage. Transactions never aggregate information from future events.",
+        tags: ["Rolling Window Functions", "Zero Leakage Guarantee", "Pass-Through In/Out Ratio", "3-Hop Cycle Joins"]
       },
       4: {
         title: "4. Columnar Parquet Feature Store",
         path: "data/processed/features.parquet (or gs://.../processed/features.parquet/)",
         badge: "STAGE 4 / 7",
-        desc: "Persists engineered feature tables using Snappy compression to local disk or Google Cloud Storage (GCS). Parquet's columnar structure optimizes memory bandwidth and I/O efficiency.",
-        ops: "Enables column projection pushdown (loading only requested feature columns) and predicate pushdown. Provides shared feature store for training and verification.",
-        tags: ["Snappy Parquet", "GCS Bucket Store", "Column Projection"]
+        concept: "Downstream model training and hyperparameter search require rapid, selective feature access without reloading raw CSVs. The engineered feature store is persisted in an optimized columnar format.",
+        tech: "Persists DataFrames using Snappy block compression to <code>features.parquet</code> locally or directly to Google Cloud Storage (<code>gs://antifraud-data-.../processed/features.parquet/</code>). Parquet groups data by column rather than row, enabling columnar projection pushdown and predicate filtering.",
+        safeguards: "Atomic directory writing in PySpark prevents partial or corrupted exports. Snappy compression reduces disk footprint by up to 80% while retaining ultra-fast decompression throughput.",
+        tags: ["Snappy Parquet", "GCS Bucket Store", "Column Projection Pushdown", "Atomic Writes"]
       },
       5: {
         title: "5. Temporal Train/Test Split (80/20 Cutoff)",
         path: "src/models.py (temporal_train_test_split)",
         badge: "STAGE 5 / 7",
-        desc: "Partitions transaction data strictly chronologically (first 80% train, last 20% test) by timestamp. Completely prevents look-ahead bias and temporal data leakage that occurs with standard random shuffling.",
-        ops: "Sorts records deterministically by timestamp epoch. Verifies class distributions across temporal splits and prepares matrices for chronological cross-validation.",
-        tags: ["Chronological 80/20 Cutoff", "Anti-Leakage Guarantee", "Time-Series Preparation"]
+        concept: "Standard machine learning splitters randomly shuffle data, which is fatally flawed for time-series fraud detection. Random splitting lets models cheat by learning future fraud trends to predict past transactions. We enforce a strict chronological cutoff.",
+        tech: "Sorts records deterministically by timestamp and partitions the earliest 80% into the training set and the latest 20% into the holdout testing set. Prepares feature matrices $X_{train}, y_{train}, X_{test}, y_{test}$ for temporal validation.",
+        safeguards: "Completely eliminates look-ahead bias and temporal leakage. Preserves real production conditions where the fraud engine only evaluates incoming events using past historical training data.",
+        tags: ["Chronological 80/20 Cutoff", "Anti-Leakage Architecture", "Time-Series Preparation"]
       },
       6: {
         title: "6. LightGBM + Optuna Tuning + MLflow",
         path: "scripts/04_train_models.py (optimize_lightgbm & evaluate_model_performance)",
         badge: "STAGE 6 / 7",
-        desc: "Trains baseline models (Dummy, Logistic Regression) and tunes LightGBM hyperparameters with Optuna over 5-fold Time-Series Cross-Validation. Evaluates Kolmogorov-Smirnov concept drift and sanity check without <code>amount_paid</code>.",
-        ops: "Optimizes decision threshold against asymmetric business financial loss function: $\\text{Cost} = (\\text{FP} \\times \\$50) + (\\text{FN} \\times \\$500)$. Logs parameters, metrics, and models to MLflow.",
-        tags: ["Optuna Tuning", "TimeSeriesSplit (5-Fold)", "KS Concept Drift", "Cost Threshold Optimization", "MLflow Logging"]
+        concept: "We compare baseline models against an advanced gradient-boosted tree classifier tuned for severe class imbalance. We verify that the model relies on true behavioral velocity signals (not just transaction amounts) and optimize decision thresholds for minimal financial loss.",
+        tech: "Establishes Dummy and Logistic Regression baselines. Performs Optuna Bayesian optimization over 5-fold TimeSeriesSplit CV for LightGBM hyperparameters (<code>num_leaves</code>, <code>learning_rate</code>, <code>scale_pos_weight</code>). Executes a sanity check training without <code>amount_paid</code> and conducts Kolmogorov-Smirnov drift tests. Optimizes decision threshold on asymmetric financial cost: $\\text{Cost} = (\\text{FP} \\times \\$50) + (\\text{FN} \\times \\$500)$.",
+        safeguards: "Logs all parameters, PR-AUC / ROC-AUC metrics, and serialized artifacts to MLflow for experiment reproducibility and governance.",
+        tags: ["LightGBM GBDT", "Optuna Tuning", "TimeSeriesSplit (5-Fold)", "KS Concept Drift", "Cost Threshold Optimization", "MLflow Logging"]
       },
       7: {
         title: "7. FastAPI + SHAP NLP Serving & Docker",
         path: "src/api.py (FastAPI microservice, TreeExplainer, narrative generation)",
         badge: "STAGE 7 / 7",
-        desc: "Containerized REST API exposing <code>POST /predict</code>. Evaluates live transaction payloads, calculates exact TreeExplainer SHAP attribution vectors, and generates natural language risk narratives for compliance officers.",
-        ops: "Dockerized using <code>python:3.11-slim</code> with <code>libgomp1</code>. Automated regression testing and linting verified in CI via GitHub Actions.",
+        concept: "AML compliance officers need real-time scoring and transparent explanations, not black-box scores. The microservice scores live transactions, computes exact SHAP feature attributions, and translates numerical risk drivers into clear human-readable narrative text.",
+        tech: "Exposes <code>POST /predict</code> using FastAPI. Loads serialized LightGBM model and TreeExplainer SHAP instance during startup lifespan. Generates natural language explanations identifying primary risk drivers (e.g., intense 24h velocity or abnormal in/out mule ratios).",
+        safeguards: "Fully containerized via Docker (<code>python:3.11-slim</code> with <code>libgomp1</code>). Automated pytest regression suite verified continuously via GitHub Actions CI pipeline.",
         tags: ["FastAPI Microservice", "TreeExplainer SHAP", "Natural Language Narratives", "Docker Container", "GitHub Actions CI"]
       }
     };
@@ -1199,8 +1216,9 @@
       document.getElementById("insp-title").textContent = data.title;
       document.getElementById("insp-path").textContent = "Path: " + data.path;
       document.getElementById("insp-badge").textContent = data.badge;
-      document.getElementById("insp-desc").innerHTML = data.desc;
-      document.getElementById("insp-ops").innerHTML = data.ops;
+      document.getElementById("insp-concept").innerHTML = data.concept;
+      document.getElementById("insp-tech").innerHTML = data.tech;
+      document.getElementById("insp-safeguards").innerHTML = data.safeguards;
       
       const tagsContainer = document.getElementById("insp-tags");
       tagsContainer.innerHTML = data.tags.map(t => `<span class="inspector-pill">${t}</span>`).join('');
