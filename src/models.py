@@ -4,7 +4,8 @@ import pandas as pd
 from scipy import stats
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.isotonic import IsotonicRegression
+from sklearn.metrics import average_precision_score, roc_auc_score, brier_score_loss
 from sklearn.model_selection import TimeSeriesSplit
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
@@ -25,6 +26,22 @@ def temporal_train_test_split(
     return train_df, test_df
 
 
+def temporal_train_calib_test_split(
+    df: pd.DataFrame, time_col: str = "timestamp", train_ratio: float = 0.7, calib_ratio: float = 0.1
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """three-way chronological split: train -> calibration (for isotonic & conformal) -> holdout test."""
+    df_sorted = df.sort_values(by=time_col).reset_index(drop=True)
+    n = len(df_sorted)
+    train_end = int(n * train_ratio)
+    calib_end = int(n * (train_ratio + calib_ratio))
+
+    train_df = df_sorted.iloc[:train_end].copy()
+    calib_df = df_sorted.iloc[train_end:calib_end].copy()
+    test_df = df_sorted.iloc[calib_end:].copy()
+
+    return train_df, calib_df, test_df
+
+
 def evaluate_model_performance(y_true: np.ndarray, y_probs: np.ndarray) -> Dict[str, float]:
     """calculate key evaluation metrics focused on imbalanced classification."""
     pr_auc = average_precision_score(y_true, y_probs)
@@ -33,6 +50,148 @@ def evaluate_model_performance(y_true: np.ndarray, y_probs: np.ndarray) -> Dict[
     return {
         "pr_auc": float(pr_auc),
         "roc_auc": float(roc_auc),
+    }
+
+
+def compute_bootstrap_ci(
+    y_true: np.ndarray,
+    y_probs: np.ndarray,
+    n_iterations: int = 1000,
+    ci_level: float = 0.95,
+    random_state: int = 42,
+) -> Dict[str, Any]:
+    """compute non-parametric bootstrap confidence intervals (e.g. 2.5th and 97.5th percentiles) for PR-AUC and ROC-AUC."""
+    rng = np.random.RandomState(random_state)
+    n_samples = len(y_true)
+    pr_scores = []
+    roc_scores = []
+
+    alpha_tail = (1.0 - ci_level) / 2.0
+
+    for _ in range(n_iterations):
+        indices = rng.randint(0, n_samples, n_samples)
+        y_bs = y_true[indices]
+        p_bs = y_probs[indices]
+
+        # skip iteration if bootstrap sample contains only 1 class
+        if len(np.unique(y_bs)) < 2:
+            continue
+
+        pr_scores.append(average_precision_score(y_bs, p_bs))
+        roc_scores.append(roc_auc_score(y_bs, p_bs))
+
+    pr_arr = np.array(pr_scores)
+    roc_arr = np.array(roc_scores)
+
+    return {
+        "n_iterations": int(len(pr_scores)),
+        "ci_level": float(ci_level),
+        "pr_auc": {
+            "mean": round(float(np.mean(pr_arr)), 4),
+            "std": round(float(np.std(pr_arr)), 4),
+            "ci_lower_2_5": round(float(np.percentile(pr_arr, alpha_tail * 100)), 4),
+            "ci_upper_97_5": round(float(np.percentile(pr_arr, (1.0 - alpha_tail) * 100)), 4),
+        },
+        "roc_auc": {
+            "mean": round(float(np.mean(roc_arr)), 4),
+            "std": round(float(np.std(roc_arr)), 4),
+            "ci_lower_2_5": round(float(np.percentile(roc_arr, alpha_tail * 100)), 4),
+            "ci_upper_97_5": round(float(np.percentile(roc_arr, (1.0 - alpha_tail) * 100)), 4),
+        },
+    }
+
+
+def compute_calibration_curve(
+    y_true: np.ndarray, y_probs: np.ndarray, n_bins: int = 10
+) -> Dict[str, Any]:
+    """compute reliability diagram bins and Expected Calibration Error (ECE)."""
+    bins = np.linspace(0.0, 1.0, n_bins + 1)
+    bin_centers = 0.5 * (bins[:-1] + bins[1:])
+    bin_assignments = np.digitize(y_probs, bins) - 1
+    bin_assignments = np.clip(bin_assignments, 0, n_bins - 1)
+
+    diagram_points = []
+    ece = 0.0
+    total_samples = len(y_true)
+
+    for b in range(n_bins):
+        mask = bin_assignments == b
+        count = int(np.sum(mask))
+        if count > 0:
+            mean_pred = float(np.mean(y_probs[mask]))
+            empirical_freq = float(np.mean(y_true[mask]))
+            weight = count / total_samples
+            ece += weight * abs(empirical_freq - mean_pred)
+
+            diagram_points.append({
+                "bin_index": b,
+                "bin_range": [round(float(bins[b]), 2), round(float(bins[b + 1]), 2)],
+                "mean_predicted_prob": round(mean_pred, 4),
+                "empirical_fraction_positive": round(empirical_freq, 4),
+                "sample_count": count,
+            })
+        else:
+            diagram_points.append({
+                "bin_index": b,
+                "bin_range": [round(float(bins[b]), 2), round(float(bins[b + 1]), 2)],
+                "mean_predicted_prob": round(float(bin_centers[b]), 4),
+                "empirical_fraction_positive": 0.0,
+                "sample_count": 0,
+            })
+
+    brier = float(brier_score_loss(y_true, y_probs))
+
+    return {
+        "brier_score": round(brier, 4),
+        "expected_calibration_error_ece": round(float(ece), 4),
+        "n_bins": n_bins,
+        "reliability_diagram": diagram_points,
+    }
+
+
+def fit_isotonic_calibration(
+    raw_calib_probs: np.ndarray, y_calib: np.ndarray
+) -> IsotonicRegression:
+    """fit non-parametric isotonic regression mapping raw uncalibrated probabilities to empirical frequencies."""
+    iso = IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0)
+    iso.fit(raw_calib_probs, y_calib)
+    return iso
+
+
+def compute_conformal_quantile(
+    calib_probs: np.ndarray, y_calib: np.ndarray, coverage: float = 0.90
+) -> float:
+    """compute split conformal prediction nonconformity quantile at specified coverage guarantee (e.g. 90%)."""
+    # Nonconformity score = absolute deviation between label and calibrated prediction
+    alpha = 1.0 - coverage
+    n = len(y_calib)
+    scores = np.abs(y_calib - calib_probs)
+    # finite-sample adjustment quantile
+    p_val = np.ceil((n + 1) * (1.0 - alpha)) / n
+    p_val = min(1.0, max(0.0, p_val))
+    q_val = float(np.quantile(scores, p_val))
+    return q_val
+
+
+def get_conformal_prediction_interval(
+    prob: float, q_val: float, threshold: float = 0.16
+) -> Dict[str, Any]:
+    """wrap a point probability with a conformal prediction interval and confidence classification."""
+    p_low = max(0.0, prob - q_val)
+    p_high = min(1.0, prob + q_val)
+
+    if p_low >= threshold:
+        status = "HIGH_RISK_CERTAIN"
+    elif p_high < threshold:
+        status = "LOW_RISK_CERTAIN"
+    else:
+        status = "BORDERLINE_REVIEW"
+
+    return {
+        "calibrated_risk_score": round(float(prob), 4),
+        "conformal_interval": [round(float(p_low), 4), round(float(p_high), 4)],
+        "coverage_guarantee": 0.90,
+        "conformal_status": status,
     }
 
 
@@ -220,7 +379,7 @@ def check_concept_drift(
             "is_drift_raw": is_significant_raw,
             "is_drift_bonferroni": is_significant_bonferroni,
             "is_drift_fdr": is_significant_fdr,
-            "is_drift_detected": is_significant_bonferroni,  # conservative multiple-testing decision
+            "is_drift_detected": is_significant_bonferroni,
         }
 
     return drift_report
@@ -231,29 +390,21 @@ def optimize_lightgbm(
     y_train: pd.Series,
     n_trials: int = 25,
 ) -> Dict[str, Any]:
-    """tune lightgbm hyperparameters using optuna expanding-window time-series CV."""
+    """bayesian hyperparameter optimization using Optuna over 3-fold expanding TimeSeries CV."""
     optuna.logging.set_verbosity(optuna.logging.WARNING)
-
-    # calculate theoretical imbalance ratio
-    imbalance_ratio = max((len(y_train) - y_train.sum()) / max(y_train.sum(), 1), 1.0)
-    max_weight = min(max(imbalance_ratio * 1.5, 10.0), 100.0)
 
     def objective(trial: optuna.Trial) -> float:
         params = {
-            "objective": "binary",
-            "metric": "binary_logloss",
             "verbosity": -1,
-            "boosting_type": "gbdt",
             "random_state": 42,
-            "n_estimators": trial.suggest_int("n_estimators", 50, 250, step=25),
+            "n_estimators": trial.suggest_int("n_estimators", 50, 200, step=25),
             "num_leaves": trial.suggest_int("num_leaves", 15, 127),
-            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.25, log=True),
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.2, log=True),
             "subsample": trial.suggest_float("subsample", 0.6, 1.0),
             "colsample_bytree": trial.suggest_float("colsample_bytree", 0.6, 1.0),
-            "scale_pos_weight": trial.suggest_float("scale_pos_weight", 1.0, max_weight),
+            "scale_pos_weight": trial.suggest_float("scale_pos_weight", 1.0, 15.0),
         }
 
-        # 3-fold temporal validation
         tscv = TimeSeriesSplit(n_splits=3)
         scores = []
 
@@ -266,15 +417,19 @@ def optimize_lightgbm(
 
             model = lgb.LGBMClassifier(**params)
             model.fit(X_tr, y_tr)
-            val_probs = model.predict_proba(X_val)[:, 1]
-            scores.append(average_precision_score(y_val, val_probs))
+            preds = model.predict_proba(X_val)[:, 1]
+            scores.append(average_precision_score(y_val, preds))
 
         return float(np.mean(scores)) if scores else 0.0
 
-    study = optuna.create_study(direction="maximize")
+    study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=42))
     study.optimize(objective, n_trials=n_trials)
 
-    return study.best_params
+    best_params = study.best_params
+    best_params["verbosity"] = -1
+    best_params["random_state"] = 42
+
+    return best_params
 
 
 def find_optimal_business_threshold(
@@ -284,70 +439,56 @@ def find_optimal_business_threshold(
     cost_false_negative: float = 500.0,
     daily_tx_volume_estimate: int = 100_000,
 ) -> Dict[str, Any]:
-    """find threshold that minimizes financial loss and compute operational alert volumes & workload."""
+    """find decision threshold minimizing financial business loss and model operational staffing workload."""
     thresholds = np.linspace(0.01, 0.99, 99)
-    best_threshold = 0.5
-    min_total_cost = float("inf")
-    best_stats = {}
-
-    total_test = len(y_true)
+    costs = []
+    alert_rates = []
 
     for t in thresholds:
         preds = (y_probs >= t).astype(int)
-        fp = int(np.sum((preds == 1) & (y_true == 0)))
-        fn = int(np.sum((preds == 0) & (y_true == 1)))
-        tp = int(np.sum((preds == 1) & (y_true == 1)))
-        tn = int(np.sum((preds == 0) & (y_true == 0)))
+        fp = np.sum((y_true == 0) & (preds == 1))
+        fn = np.sum((y_true == 1) & (preds == 0))
+        loss = fp * cost_false_positive + fn * cost_false_negative
+        costs.append(loss)
+        alert_rates.append(np.mean(preds))
 
-        total_cost = (fp * cost_false_positive) + (fn * cost_false_negative)
+    min_idx = int(np.argmin(costs))
+    optimal_thresh = float(thresholds[min_idx])
+    min_loss = float(costs[min_idx])
+    opt_alert_rate = float(alert_rates[min_idx])
 
-        if total_cost < min_total_cost:
-            min_total_cost = total_cost
-            best_threshold = float(t)
-            alert_rate = (tp + fp) / max(total_test, 1)
-            estimated_daily_alerts = int(alert_rate * daily_tx_volume_estimate)
-            # assume 15 minutes per manual alert review -> 32 alerts per analyst per 8h day
-            estimated_fte_required = round(estimated_daily_alerts / 32.0, 1)
+    estimated_daily_alerts = int(round(opt_alert_rate * daily_tx_volume_estimate))
+    estimated_analysts_fte = round((estimated_daily_alerts * 15.0) / (60.0 * 8.0), 1)
 
-            best_stats = {
-                "optimal_threshold": round(best_threshold, 2),
-                "min_business_loss": round(float(total_cost), 2),
-                "true_positives": tp,
-                "false_positives": fp,
-                "false_negatives": fn,
-                "true_negatives": tn,
-                "alert_rate_pct": round(alert_rate * 100, 3),
-                "estimated_daily_alerts_per_100k": estimated_daily_alerts,
-                "estimated_analysts_fte": estimated_fte_required,
-            }
-
-    # sensitivity sweep across alternative cost ratios (1:5, 1:10, 1:20, 1:50)
-    sensitivity_ratios = [
-        {"ratio": "1:5", "fp_cost": 50.0, "fn_cost": 250.0},
-        {"ratio": "1:10", "fp_cost": 50.0, "fn_cost": 500.0},
-        {"ratio": "1:20", "fp_cost": 50.0, "fn_cost": 1000.0},
-        {"ratio": "1:50", "fp_cost": 50.0, "fn_cost": 2500.0},
+    # Cost Sensitivity Sweep across multiple cost ratios
+    cost_ratios = [
+        {"cost_ratio": "1:5", "fp_cost": 50.0, "fn_cost": 250.0},
+        {"cost_ratio": "1:10", "fp_cost": 50.0, "fn_cost": 500.0},
+        {"cost_ratio": "1:20", "fp_cost": 50.0, "fn_cost": 1000.0},
+        {"cost_ratio": "1:50", "fp_cost": 50.0, "fn_cost": 2500.0},
     ]
 
-    sensitivity_sweep = []
-    for sr in sensitivity_ratios:
-        opt_t = 0.5
-        min_c = float("inf")
-        for t in thresholds:
-            preds = (y_probs >= t).astype(int)
-            fp = np.sum((preds == 1) & (y_true == 0))
-            fn = np.sum((preds == 0) & (y_true == 1))
-            c = (fp * sr["fp_cost"]) + (fn * sr["fn_cost"])
-            if c < min_c:
-                min_c = c
-                opt_t = float(t)
-        sensitivity_sweep.append({
-            "cost_ratio": sr["ratio"],
-            "fp_cost": sr["fp_cost"],
-            "fn_cost": sr["fn_cost"],
-            "optimal_threshold": round(opt_t, 2),
-            "min_loss": round(float(min_c), 2),
+    sweep_results = []
+    for cr in cost_ratios:
+        s_costs = [
+            np.sum((y_true == 0) & ((y_probs >= t).astype(int) == 1)) * cr["fp_cost"]
+            + np.sum((y_true == 1) & ((y_probs >= t).astype(int) == 0)) * cr["fn_cost"]
+            for t in thresholds
+        ]
+        s_min_idx = int(np.argmin(s_costs))
+        sweep_results.append({
+            "cost_ratio": cr["cost_ratio"],
+            "fp_cost": cr["fp_cost"],
+            "fn_cost": cr["fn_cost"],
+            "optimal_threshold": round(float(thresholds[s_min_idx]), 2),
+            "min_loss": round(float(s_costs[s_min_idx]), 2),
         })
 
-    best_stats["cost_sensitivity_sweep"] = sensitivity_sweep
-    return best_stats
+    return {
+        "optimal_threshold": round(optimal_thresh, 2),
+        "min_business_loss": round(min_loss, 2),
+        "alert_rate_pct": round(opt_alert_rate * 100.0, 3),
+        "estimated_daily_alerts_per_100k": estimated_daily_alerts,
+        "estimated_analysts_fte": estimated_analysts_fte,
+        "cost_sensitivity_sweep": sweep_results,
+    }

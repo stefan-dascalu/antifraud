@@ -106,40 +106,44 @@ def clean_raw_transactions(df: DataFrame) -> DataFrame:
 
 
 def compute_account_behavioral_features(df: DataFrame) -> DataFrame:
-    """build entity-level behavioral features using backward-looking Spark window functions."""
+    """build entity-level behavioral and ego-network features using backward-looking Spark window functions."""
     seconds_in_1h = 3600
     seconds_in_24h = 86400
 
     amt_paid_col = "amount_paid_usd" if "amount_paid_usd" in df.columns else "amount_paid"
     amt_recv_col = "amount_received_usd" if "amount_received_usd" in df.columns else "amount_received"
 
-    # window 1: rolling 1 hour window per sender account ordered by time (backward-looking strictly: -3600 to 0)
+    # window 1: rolling 1 hour window per sender account ordered by time (backward-looking: -3600 to 0)
     window_sender_1h = (
         Window.partitionBy("sender_account")
         .orderBy("timestamp_unix")
         .rangeBetween(-seconds_in_1h, 0)
     )
 
-    # window 2: rolling 24 hour window per sender account ordered by time (backward-looking strictly: -86400 to 0)
+    # window 2: rolling 24 hour window per sender account (outbound ego-network)
     window_sender_24h = (
         Window.partitionBy("sender_account")
         .orderBy("timestamp_unix")
         .rangeBetween(-seconds_in_24h, 0)
     )
 
-    # window 3: rolling 24 hour window for receiver account
+    # window 3: rolling 24 hour window for receiver account (inbound ego-network)
     window_receiver_24h = (
         Window.partitionBy("receiver_account")
         .orderBy("timestamp_unix")
         .rangeBetween(-seconds_in_24h, 0)
     )
 
-    # compute rolling velocity and volume aggregations
+    # compute rolling velocity, volume aggregations, and structural graph metrics
     feature_df = (
         df.withColumn("sender_tx_count_1h", F.count("sender_account").over(window_sender_1h))
         .withColumn("sender_tx_count_24h", F.count("sender_account").over(window_sender_24h))
         .withColumn("sender_amount_sum_24h", F.round(F.sum(amt_paid_col).over(window_sender_24h), 2))
         .withColumn("receiver_amount_sum_24h", F.round(F.sum(amt_recv_col).over(window_receiver_24h), 2))
+        .withColumn("degree_out", F.count("sender_account").over(window_sender_24h))
+        .withColumn("degree_in", F.count("receiver_account").over(window_receiver_24h))
+        .withColumn("fan_out_count", F.size(F.collect_set("receiver_account").over(window_sender_24h)))
+        .withColumn("fan_in_count", F.size(F.collect_set("sender_account").over(window_receiver_24h)))
     )
 
     # calculate pass-through in/out ratio (mule account velocity signal)
@@ -154,7 +158,20 @@ def compute_account_behavioral_features(df: DataFrame) -> DataFrame:
         ),
     )
 
+    # calculate scatter-gather flag (1-to-many rapid fan-out or many-to-1 rapid fan-in)
+    feature_df = feature_df.withColumn(
+        "scatter_gather_flag",
+        F.when((F.col("fan_out_count") >= 3) | (F.col("fan_in_count") >= 3), F.lit(1)).otherwise(F.lit(0)),
+    )
+
     return feature_df
+
+
+def tag_graph_structural_features(df: DataFrame) -> DataFrame:
+    """convenience wrapper ensuring all structural graph features (fan-in/out, degrees, scatter-gather) are tagged."""
+    if "fan_in_count" not in df.columns or "scatter_gather_flag" not in df.columns:
+        return compute_account_behavioral_features(df)
+    return df
 
 
 def tag_graph_cycle_features(df: DataFrame, max_window_seconds: int = 86400) -> DataFrame:

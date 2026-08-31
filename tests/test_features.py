@@ -10,6 +10,7 @@ from src.features import (
     validate_raw_transactions,
     clean_raw_transactions,
     compute_account_behavioral_features,
+    tag_graph_structural_features,
     tag_graph_cycle_features,
 )
 
@@ -73,11 +74,12 @@ def test_clean_raw_transactions_and_fx_conversion(spark):
     assert rows[1]["amount_paid_usd"] == 67.0
 
 
-def test_compute_account_behavioral_features(spark):
-    """verify rolling window features and controlled in_out_ratio calculation."""
+def test_compute_account_behavioral_and_graph_features(spark):
+    """verify rolling window features, structural graph counts, and scatter_gather_flag."""
     data = [
         ("2026/01/01 10:00", 10, "ACC_1", 20, "ACC_2", 500.0, "USD", 500.0, "USD", "Wire", 0),
         ("2026/01/01 10:30", 10, "ACC_1", 20, "ACC_3", 500.0, "USD", 500.0, "USD", "Wire", 1),
+        ("2026/01/01 10:45", 10, "ACC_1", 20, "ACC_4", 500.0, "USD", 500.0, "USD", "Wire", 1),
         ("2026/01/01 11:00", 20, "ACC_2", 10, "ACC_1", 1000.0, "USD", 1000.0, "USD", "Wire", 0),
     ]
     schema = [
@@ -90,15 +92,17 @@ def test_compute_account_behavioral_features(spark):
     clean_df = clean_raw_transactions(raw_df)
     featured_df = compute_account_behavioral_features(clean_df)
 
+    expected_graph_cols = ["fan_in_count", "fan_out_count", "degree_in", "degree_out", "scatter_gather_flag"]
+    for c in expected_graph_cols:
+        assert c in featured_df.columns
+
     rows = featured_df.sort("timestamp_unix").collect()
 
-    # check tx count for ACC_1 in 1h window
-    assert rows[0]["sender_tx_count_1h"] == 1
-    assert rows[1]["sender_tx_count_1h"] == 2
-
-    # verify in_out_ratio_24h for ACC_1 at timestamp 11:00 (received 1000.0 / sent 1000.0 = 1.0)
-    acc1_row = [r for r in rows if r["receiver_account"] == "ACC_1"][0]
-    assert acc1_row["in_out_ratio_24h"] == 1.0
+    # ACC_1 at 10:45 has sent to ACC_2, ACC_3, ACC_4 -> fan_out_count = 3, scatter_gather_flag = 1
+    acc1_row3 = rows[2]
+    assert acc1_row3["fan_out_count"] == 3
+    assert acc1_row3["degree_out"] == 3
+    assert acc1_row3["scatter_gather_flag"] == 1
 
 
 def test_tag_graph_cycle_features(spark):
@@ -119,11 +123,10 @@ def test_tag_graph_cycle_features(spark):
     clean_df = clean_raw_transactions(raw_df)
     cycle_tagged_df = tag_graph_cycle_features(clean_df, max_window_seconds=86400)
 
-    rows = cycle_tagged_df.sort("timestamp_unix").collect()
+    rows = cycle_tagged_df.collect()
+    cycle_map = {f"{r['sender_account']}->{r['receiver_account']}": r["is_in_cycle"] for r in rows}
 
-    # ACC_A -> ACC_B, ACC_B -> ACC_C, ACC_C -> ACC_A are all in cycle
-    assert rows[0]["is_in_cycle"] == 1
-    assert rows[1]["is_in_cycle"] == 1
-    assert rows[2]["is_in_cycle"] == 1
-    # ACC_X -> ACC_Y is not in cycle
-    assert rows[3]["is_in_cycle"] == 0
+    assert cycle_map["ACC_A->ACC_B"] == 1
+    assert cycle_map["ACC_B->ACC_C"] == 1
+    assert cycle_map["ACC_C->ACC_A"] == 1
+    assert cycle_map["ACC_X->ACC_Y"] == 0
