@@ -1,12 +1,27 @@
 import sys
+import json
+import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 # add project root to python path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+# pyrefly: ignore [missing-import]
 from pyspark.sql import functions as F
 from src.features import clean_raw_transactions
 from src.spark_utils import get_spark_session
+
+
+def get_git_commit_hash() -> str:
+    """retrieve current git commit hash for audit tracking."""
+    try:
+        commit_hash = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], stderr=subprocess.DEVNULL
+        ).decode("utf-8").strip()
+        return commit_hash
+    except Exception:
+        return "unknown"
 
 
 def main() -> None:
@@ -15,6 +30,9 @@ def main() -> None:
 
     project_root = Path(__file__).resolve().parent.parent
     raw_path = project_root / "data" / "raw" / "ibm_aml_sample.csv"
+    processed_dir = project_root / "data" / "processed"
+    processed_dir.mkdir(parents=True, exist_ok=True)
+    summary_output_file = processed_dir / "detected_cycles_summary.json"
 
     print(f"reading transactions from: {raw_path}")
 
@@ -78,9 +96,35 @@ def main() -> None:
     total_detected = detected_cycles.count()
     print(f"\ntotal 3-hop short cycles detected: {total_detected}")
 
+    sample_records = []
     if total_detected > 0:
         print("\n--- sample detected 3-hop money laundering cycles ---")
         detected_cycles.show(10, truncate=False)
+        top_20 = detected_cycles.limit(20).collect()
+        for row in top_20:
+            sample_records.append({
+                "account_A": row["account_A"],
+                "account_B": row["account_B"],
+                "account_C": row["account_C"],
+                "amount_1": float(row["amount_1"]),
+                "amount_2": float(row["amount_2"]),
+                "amount_3": float(row["amount_3"]),
+                "duration_seconds": int(row["total_cycle_duration_seconds"]),
+            })
+
+    # write summary JSON
+    summary_payload = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "git_commit": get_git_commit_hash(),
+        "dataset_source": str(raw_path),
+        "total_detected_cycles": int(total_detected),
+        "sample_cycles": sample_records,
+    }
+
+    with open(summary_output_file, "w", encoding="utf-8") as f:
+        json.dump(summary_payload, f, indent=2)
+
+    print(f"saved cycles detection summary to: {summary_output_file}")
 
     spark.stop()
 

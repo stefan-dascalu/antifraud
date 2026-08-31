@@ -1,5 +1,8 @@
 import sys
+import json
 import pickle
+import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -23,6 +26,17 @@ from src.models import (
 )
 
 
+def get_git_commit_hash() -> str:
+    """retrieve current git commit hash for audit tracking."""
+    try:
+        commit_hash = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], stderr=subprocess.DEVNULL
+        ).decode("utf-8").strip()
+        return commit_hash
+    except Exception:
+        return "unknown"
+
+
 def main() -> None:
     project_root = Path(__file__).resolve().parent.parent
     real_data_path = project_root / "data" / "raw" / "HI-Small_Trans.csv"
@@ -36,11 +50,17 @@ def main() -> None:
 
     # check dataset source
     if real_data_path.exists():
+        dataset_type = "real_ibm_aml"
+        dataset_source_str = str(real_data_path)
         print(f"[DATASET SOURCE] Using real IBM AML dataset: {real_data_path}")
         full_df = pd.read_csv(real_data_path)
+        metrics_output_file = models_dir / "evaluation_results_real.json"
     else:
+        dataset_type = "synthetic"
+        dataset_source_str = str(sample_data_path)
         print(f"[DATASET SOURCE] Using processed Parquet dataset: {sample_data_path}")
         full_df = pd.read_parquet(sample_data_path)
+        metrics_output_file = models_dir / "evaluation_results_synthetic.json"
 
     print(f"loaded {len(full_df)} records into pandas dataframe.")
 
@@ -152,14 +172,51 @@ def main() -> None:
     }).sort_values(by="mean_abs_shap", ascending=False)
 
     print("top features by mean |shap| value:")
+    shap_list = []
     for _, row in shap_importance.iterrows():
         print(f"  - {row['feature']:<25}: {row['mean_abs_shap']:.4f}")
+        shap_list.append({
+            "feature": str(row["feature"]),
+            "mean_abs_shap": round(float(row["mean_abs_shap"]), 6)
+        })
 
     # save trained model artifact
     with open(model_output_file, "wb") as f:
         pickle.dump(final_model, f)
 
     print(f"\nsaved trained lightgbm model to: {model_output_file}")
+
+    # export complete factual evaluation results JSON
+    git_commit_hash = get_git_commit_hash()
+    evaluation_payload = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "git_commit": git_commit_hash,
+        "dataset_type": dataset_type,
+        "dataset_source": dataset_source_str,
+        "total_records": int(len(full_df)),
+        "train_records": int(len(train_df)),
+        "test_records": int(len(test_df)),
+        "train_laundering_count": int(y_train.sum()),
+        "test_laundering_count": int(y_test.sum()),
+        "baselines": baselines,
+        "imbalance_comparison": imbalance_results,
+        "time_series_cv": cv_metrics,
+        "sanity_check_no_amount": metrics_no_amount,
+        "concept_drift": drift_report,
+        "optuna_best_params": best_params,
+        "final_model": {
+            "pr_auc": float(lgb_metrics["pr_auc"]),
+            "roc_auc": float(lgb_metrics["roc_auc"]),
+            "optimal_threshold": float(optimal_thresh),
+            "min_business_loss": float(min_cost),
+        },
+        "shap_importance": shap_list,
+    }
+
+    with open(metrics_output_file, "w", encoding="utf-8") as f:
+        json.dump(evaluation_payload, f, indent=2)
+
+    print(f"saved complete evaluation metrics to: {metrics_output_file}")
 
 
 if __name__ == "__main__":

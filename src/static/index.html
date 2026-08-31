@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AML AntiFraud Operations Dashboard</title>
+  <style>
+    :root {
+      --bg-primary: #0b0f19;
+      --bg-surface: #111827;
+      --bg-surface-elevated: #1a2234;
+      --bg-input: #0f172a;
+      --border-subtle: #1f293d;
+      --border-focus: #3b82f6;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-blue: #3b82f6;
+      --accent-blue-hover: #2563eb;
+      --status-success: #10b981;
+      --status-success-bg: rgba(16, 185, 129, 0.1);
+      --status-error: #ef4444;
+      --status-error-bg: rgba(239, 68, 68, 0.1);
+      --status-warning: #f59e0b;
+      --status-warning-bg: rgba(245, 158, 11, 0.1);
+      --badge-synthetic-bg: rgba(245, 158, 11, 0.15);
+      --badge-synthetic-border: #f59e0b;
+      --badge-real-bg: rgba(16, 185, 129, 0.15);
+      --badge-real-border: #10b981;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", "Consolas", monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sidebar Navigation */
+    .sidebar {
+      width: 260px;
+      background-color: var(--bg-surface);
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+
+    .brand-header {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      text-transform: uppercase;
+    }
+
+    .brand-subtitle {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .nav-list {
+      list-style: none;
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      padding: 10px 14px;
+      border-radius: 6px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background-color 0.15s ease, color 0.15s ease;
+      user-select: none;
+    }
+
+    .nav-item:hover {
+      background-color: var(--bg-surface-elevated);
+      color: var(--text-primary);
+    }
+
+    .nav-item.active {
+      background-color: var(--bg-surface-elevated);
+      color: var(--accent-blue);
+      font-weight: 600;
+      border-left: 3px solid var(--accent-blue);
+      border-radius: 0 6px 6px 0;
+    }
+
+    .sidebar-footer {
+      padding: 16px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 11px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    /* Main Content Area */
+    .main-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      background-color: var(--bg-primary);
+    }
+
+    .top-header {
+      padding: 16px 32px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background-color: var(--bg-surface);
+    }
+
+    .header-title-group h1 {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .header-title-group p {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      font-weight: 600;
+    }
+
+    .status-badge.online {
+      background-color: var(--status-success-bg);
+      color: var(--status-success);
+      border: 1px solid rgba(16, 185, 129, 0.2);
+    }
+
+    .status-badge.offline {
+      background-color: var(--status-error-bg);
+      color: var(--status-error);
+      border: 1px solid rgba(239, 68, 68, 0.2);
+    }
+
+    .view-content {
+      padding: 28px 32px;
+      display: none;
+      flex-direction: column;
+      gap: 24px;
+      max-width: 1200px;
+    }
+
+    .view-content.active {
+      display: flex;
+    }
+
+    /* Cards and Grids */
+    .card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 20px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .metric-card {
+      background-color: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 14px 16px;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+
+    .metric-value {
+      font-size: 20px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      color: var(--text-primary);
+      letter-spacing: -0.02em;
+    }
+
+    .metric-subtext {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+      font-family: var(--font-mono);
+    }
+
+    /* Datasets Comparison Badges */
+    .dataset-badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+
+    .dataset-badge.synthetic {
+      background-color: var(--badge-synthetic-bg);
+      border: 1px solid var(--badge-synthetic-border);
+      color: var(--status-warning);
+    }
+
+    .dataset-badge.real {
+      background-color: var(--badge-real-bg);
+      border: 1px solid var(--badge-real-border);
+      color: var(--status-success);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+      font-family: var(--font-sans);
+    }
+
+    .btn-primary {
+      background-color: var(--accent-blue);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background-color: var(--accent-blue-hover);
+    }
+
+    .btn-secondary {
+      background-color: var(--bg-surface-elevated);
+      color: var(--text-secondary);
+      border-color: var(--border-subtle);
+    }
+
+    .btn-secondary:hover {
+      background-color: var(--border-subtle);
+      color: var(--text-primary);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Tables */
+    .table-container {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      text-align: left;
+    }
+
+    th {
+      padding: 10px 14px;
+      background-color: var(--bg-surface-elevated);
+      color: var(--text-secondary);
+      font-weight: 600;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    tr:hover td {
+      background-color: rgba(255, 255, 255, 0.02);
+    }
+
+    /* Terminal Console */
+    .terminal-window {
+      background-color: #050811;
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .terminal-header {
+      background-color: var(--bg-surface);
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .terminal-body {
+      padding: 14px;
+      height: 320px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+      line-height: 1.6;
+    }
+
+    /* Forms */
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    input, select {
+      background-color: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: var(--font-mono);
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--border-focus);
+    }
+
+    .empty-state {
+      padding: 48px 24px;
+      text-align: center;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      background-color: var(--bg-input);
+      border: 1px dashed var(--border-subtle);
+      border-radius: 6px;
+    }
+
+    .loading-spinner {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.2);
+      border-radius: 50%;
+      border-top-color: #ffffff;
+      animation: spin 0.6s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand-header">
+      <div class="brand-title">AntiFraud Ops</div>
+      <div class="brand-subtitle">AML Pipeline & Inference Console</div>
+    </div>
+
+    <ul class="nav-list">
+      <li class="nav-item active" onclick="switchView('pipeline')">Pipeline Runner</li>
+      <li class="nav-item" onclick="switchView('models')">Model Metrics</li>
+      <li class="nav-item" onclick="switchView('cycles')">Graph Cycles</li>
+      <li class="nav-item" onclick="switchView('gcp')">GCP Cloud Status</li>
+      <li class="nav-item" onclick="switchView('tester')">Inference API Tester</li>
+      <li class="nav-item" onclick="switchView('tests')">Test Suite (Pytest)</li>
+    </ul>
+
+    <div class="sidebar-footer">
+      <div>Project: stefan-dascalu/antifraud</div>
+      <div id="git-commit-badge" style="margin-top: 4px; color: var(--text-secondary);">Git: querying...</div>
+    </div>
+  </aside>
+
+  <!-- Main Container -->
+  <main class="main-container">
+    <header class="top-header">
+      <div class="header-title-group">
+        <h1 id="view-title">Pipeline Execution Runner</h1>
+        <p id="view-subtitle">Execute local PySpark and model engineering scripts.</p>
+      </div>
+      <div id="model-status-indicator" class="status-badge online">Model: Checking...</div>
+    </header>
+
+    <!-- VIEW 1: Pipeline Runner -->
+    <div id="view-pipeline" class="view-content active">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Execute Pipeline Stages</span>
+          <span id="pipeline-status-text" style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Ready</span>
+        </div>
+        
+        <div class="grid-3" style="margin-bottom: 20px;">
+          <div class="metric-card">
+            <div class="metric-label">Stage 01: Data Prep</div>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Generate 30-day 10k transaction sample adhering to IBM AML schema.</p>
+            <button class="btn btn-primary" onclick="triggerScript('01_prepare_sample_data.py', this)">Run 01_prepare_sample_data.py</button>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-label">Stage 02: Spark EDA</div>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Inspect raw schema distributions and top mule accounts.</p>
+            <button class="btn btn-secondary" onclick="triggerScript('02_spark_eda_basics.py', this)">Run 02_spark_eda_basics.py</button>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-label">Stage 03: Feature Store</div>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Compute rolling 1h/24h window behavioral features to Parquet.</p>
+            <button class="btn btn-primary" onclick="triggerScript('03_build_features.py', this)">Run 03_build_features.py</button>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-label">Stage 04: Model Training</div>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Optuna tuning, TimeSeries CV, KS drift check & threshold cost optimization.</p>
+            <button class="btn btn-primary" onclick="triggerScript('04_train_models.py', this)">Run 04_train_models.py</button>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-label">Stage 05: Graph Cycles</div>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Detect 3-hop money laundering cycles via Spark self-joins.</p>
+            <button class="btn btn-secondary" onclick="triggerScript('05_detect_cycles.py', this)">Run 05_detect_cycles.py</button>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-label">Master Pipeline Runner</div>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Execute entire end-to-end pipeline and test suite sequentially.</p>
+            <button class="btn btn-secondary" onclick="triggerScript('run_pipeline.py', this)">Run run_pipeline.py</button>
+          </div>
+        </div>
+
+        <!-- Terminal Output -->
+        <div class="terminal-window">
+          <div class="terminal-header">
+            <span id="terminal-job-label">Terminal Output (stdout / stderr)</span>
+            <span id="terminal-meta">Status: Idle</span>
+          </div>
+          <div class="terminal-body" id="pipeline-terminal">Select a script above to start execution. Output logs will stream here.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 2: Model Metrics -->
+    <div id="view-models" class="view-content">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h2 style="font-size: 15px; font-weight: 600;">Model Evaluation Benchmarks</h2>
+          <p style="font-size: 12px; color: var(--text-muted);">Read directly from persistent evaluation_results_synthetic.json and evaluation_results_real.json files.</p>
+        </div>
+        <button class="btn btn-secondary" onclick="loadModelMetrics()">Refresh Metrics</button>
+      </div>
+
+      <!-- Container for side-by-side or stacked real & synthetic datasets -->
+      <div id="model-metrics-container" class="grid-2">
+        <!-- Rendered dynamically from backend JSON files -->
+      </div>
+    </div>
+
+    <!-- VIEW 3: Graph Cycles -->
+    <div id="view-cycles" class="view-content">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h2 style="font-size: 15px; font-weight: 600;">3-Hop Graph Cycles Detection Summary</h2>
+          <p style="font-size: 12px; color: var(--text-muted);">Read directly from data/processed/detected_cycles_summary.json.</p>
+        </div>
+        <button class="btn btn-secondary" onclick="loadCyclesSummary()">Refresh Cycles</button>
+      </div>
+
+      <div id="cycles-summary-container">
+        <!-- Rendered dynamically -->
+      </div>
+    </div>
+
+    <!-- VIEW 4: GCP Cloud Status -->
+    <div id="view-gcp" class="view-content">
+      <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h2 style="font-size: 15px; font-weight: 600;">Google Cloud Platform Live Status</h2>
+          <p style="font-size: 12px; color: var(--text-muted);">Queried live from gcloud CLI for Dataproc jobs, clusters, and Cloud Storage.</p>
+        </div>
+        <button class="btn btn-secondary" onclick="loadGcpStatus()">Query GCP Status</button>
+      </div>
+
+      <div id="gcp-status-container">
+        <!-- Rendered dynamically -->
+      </div>
+    </div>
+
+    <!-- VIEW 5: Inference API Tester -->
+    <div id="view-tester" class="view-content">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Transaction Input Payload</span>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-secondary" style="font-size: 11px; padding: 4px 8px;" onclick="setPreset('legit')">Legitimate Sample</button>
+              <button class="btn btn-secondary" style="font-size: 11px; padding: 4px 8px;" onclick="setPreset('fraud')">Suspicious Sample</button>
+            </div>
+          </div>
+
+          <form id="predict-form" onsubmit="submitPrediction(event)">
+            <div class="form-group">
+              <label>Amount Paid ($)</label>
+              <input type="number" step="0.01" id="input_amount_paid" required value="1500.00">
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label>Sender Tx Count (1h)</label>
+                <input type="number" id="input_sender_tx_count_1h" required value="5">
+              </div>
+              <div class="form-group">
+                <label>Sender Tx Count (24h)</label>
+                <input type="number" id="input_sender_tx_count_24h" required value="18">
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label>Sender Amount Sum (24h)</label>
+                <input type="number" step="0.01" id="input_sender_amount_sum_24h" required value="12000.00">
+              </div>
+              <div class="form-group">
+                <label>Receiver Amount Sum (24h)</label>
+                <input type="number" step="0.01" id="input_receiver_amount_sum_24h" required value="11800.00">
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>In/Out Ratio (24h)</label>
+              <input type="number" step="0.0001" id="input_in_out_ratio_24h" required value="0.9833">
+            </div>
+
+            <button type="submit" class="btn btn-primary" id="predict-submit-btn" style="width: 100%; margin-top: 8px;">Submit /predict Request</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Live Scoring Response</span>
+            <span id="predict-status-badge" class="status-badge" style="display: none;">STATUS</span>
+          </div>
+
+          <div id="predict-result-container">
+            <div class="empty-state">Submit a transaction to view fraud probability, SHAP feature contributions, and NLP narrative.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 6: Test Suite -->
+    <div id="view-tests" class="view-content">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Pytest Automated Test Suite</span>
+          <button class="btn btn-primary" id="run-tests-btn" onclick="triggerPytest()">Run Pytest Suite</button>
+        </div>
+
+        <div class="terminal-window" style="margin-top: 12px;">
+          <div class="terminal-header">
+            <span>Pytest Execution Log (tests/)</span>
+            <span id="tests-meta">Status: Ready</span>
+          </div>
+          <div class="terminal-body" id="tests-terminal" style="height: 400px;">Click "Run Pytest Suite" to execute unit tests for API, feature engineering, and model validation.</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // Navigation
+    const views = {
+      pipeline: { title: "Pipeline Execution Runner", subtitle: "Execute local PySpark and model engineering scripts." },
+      models: { title: "Model Evaluation Benchmarks", subtitle: "Read directly from persistent evaluation JSON files." },
+      cycles: { title: "Graph Cycles Detection", subtitle: "Inspect 3-hop short cycles detected in transaction logs." },
+      gcp: { title: "Google Cloud Platform Status", subtitle: "Query live Dataproc jobs, clusters, and GCS storage status." },
+      tester: { title: "Inference API Tester", subtitle: "Test /predict endpoint with custom payloads and SHAP narrative." },
+      tests: { title: "Pytest Test Suite", subtitle: "Execute automated unit test suite across features, models, and API." }
+    };
+
+    function switchView(viewKey) {
+      document.querySelectorAll(".nav-item").forEach(el => el.classList.remove("active"));
+      document.querySelectorAll(".view-content").forEach(el => el.classList.remove("active"));
+
+      const activeNavItem = Array.from(document.querySelectorAll(".nav-item")).find(el => el.getAttribute("onclick").includes(viewKey));
+      if (activeNavItem) activeNavItem.classList.add("active");
+
+      const activeView = document.getElementById("view-" + viewKey);
+      if (activeView) activeView.classList.add("active");
+
+      document.getElementById("view-title").textContent = views[viewKey].title;
+      document.getElementById("view-subtitle").textContent = views[viewKey].subtitle;
+
+      if (viewKey === "models") loadModelMetrics();
+      if (viewKey === "cycles") loadCyclesSummary();
+      if (viewKey === "gcp") loadGcpStatus();
+    }
+
+    // Health check on startup
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health");
+        if (res.ok) {
+          const data = await res.json();
+          document.getElementById("model-status-indicator").className = "status-badge online";
+          document.getElementById("model-status-indicator").textContent = "Service: Online";
+        }
+      } catch (err) {
+        document.getElementById("model-status-indicator").className = "status-badge offline";
+        document.getElementById("model-status-indicator").textContent = "Service: Offline";
+      }
+    }
+
+    // Pipeline Runner
+    async function triggerScript(scriptName, btn) {
+      const term = document.getElementById("pipeline-terminal");
+      const meta = document.getElementById("terminal-meta");
+      const label = document.getElementById("terminal-job-label");
+      
+      btn.disabled = true;
+      const originalText = btn.textContent;
+      btn.innerHTML = `<span class="loading-spinner"></span> Running...`;
+      meta.textContent = `Running ${scriptName}...`;
+      label.textContent = `Executing: scripts/${scriptName}`;
+      term.textContent = `[PROCESS START] python scripts/${scriptName}\nWaiting for process output...\n`;
+
+      try {
+        const res = await fetch("/api/pipeline/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ script_name: scriptName })
+        });
+
+        const data = await res.json();
+        btn.disabled = false;
+        btn.textContent = originalText;
+
+        meta.textContent = `Finished in ${data.duration_seconds}s (Code ${data.returncode})`;
+
+        let outputText = `=== EXECUTION REPORT: ${data.script_name} ===\n`;
+        outputText += `Timestamp: ${data.timestamp}\n`;
+        outputText += `Return Code: ${data.returncode} (${data.status})\n`;
+        outputText += `Duration: ${data.duration_seconds}s\n\n`;
+        outputText += `--- STDOUT ---\n${data.stdout || "(empty stdout)"}\n\n`;
+        if (data.stderr) {
+          outputText += `--- STDERR ---\n${data.stderr}\n`;
+        }
+        term.textContent = outputText;
+        term.scrollTop = term.scrollHeight;
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = originalText;
+        meta.textContent = "Error";
+        term.textContent += `\n[CLIENT ERROR] ${err.message}`;
+      }
+    }
+
+    // Load Model Metrics
+    async function loadModelMetrics() {
+      const container = document.getElementById("model-metrics-container");
+      container.innerHTML = `<div class="empty-state" style="grid-column: span 2;"><span class="loading-spinner"></span> Loading evaluation files...</div>`;
+
+      try {
+        const res = await fetch("/api/metrics/models");
+        const data = await res.json();
+        container.innerHTML = "";
+
+        // Render Synthetic
+        renderEvaluationPanel(container, data.synthetic, "Synthetic Dataset", "synthetic");
+
+        // Render Real
+        renderEvaluationPanel(container, data.real, "Real IBM AML Dataset", "real");
+
+        // Update git badge if available
+        if (data.synthetic && data.synthetic.git_commit) {
+          document.getElementById("git-commit-badge").textContent = `Git: ${data.synthetic.git_commit.substring(0, 7)}`;
+        } else if (data.real && data.real.git_commit) {
+          document.getElementById("git-commit-badge").textContent = `Git: ${data.real.git_commit.substring(0, 7)}`;
+        }
+      } catch (err) {
+        container.innerHTML = `<div class="empty-state" style="grid-column: span 2; color: var(--status-error);">Failed to load metrics: ${err.message}</div>`;
+      }
+    }
+
+    function renderEvaluationPanel(container, evalData, title, type) {
+      const card = document.createElement("div");
+      card.className = "card";
+
+      if (!evalData) {
+        card.innerHTML = `
+          <div class="card-header">
+            <span class="card-title">${title}</span>
+            <span class="dataset-badge ${type}">${type === "synthetic" ? "SYNTHETIC — NOT REPRESENTATIVE OF REAL PERFORMANCE" : "REAL IBM AML BENCHMARK"}</span>
+          </div>
+          <div class="empty-state">
+            Status: Not yet run.<br>
+            Run <code>scripts/04_train_models.py</code> with ${type === "synthetic" ? "features.parquet" : "HI-Small_Trans.csv"} to generate evaluation metrics.
+          </div>
+        `;
+        container.appendChild(card);
+        return;
+      }
+
+      const isSynthetic = evalData.dataset_type === "synthetic";
+      const badgeText = isSynthetic ? "SYNTHETIC — NOT REPRESENTATIVE OF REAL PERFORMANCE" : "REAL IBM AML BENCHMARK";
+
+      card.innerHTML = `
+        <div class="card-header">
+          <span class="card-title">${title}</span>
+          <span class="dataset-badge ${type}">${badgeText}</span>
+        </div>
+
+        <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-bottom: 16px;">
+          Git Commit: ${evalData.git_commit || "unknown"}<br>
+          Evaluated At: ${evalData.timestamp || "unknown"}<br>
+          Source: ${evalData.dataset_source || "unknown"} (${evalData.total_records.toLocaleString()} rows)
+        </div>
+
+        <div class="grid-2" style="margin-bottom: 16px;">
+          <div class="metric-card">
+            <div class="metric-label">Final PR-AUC</div>
+            <div class="metric-value">${(evalData.final_model.pr_auc).toFixed(4)}</div>
+            <div class="metric-subtext">ROC-AUC: ${(evalData.final_model.roc_auc).toFixed(4)}</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-label">Time-Series CV (5-Fold)</div>
+            <div class="metric-value">${(evalData.time_series_cv.mean_pr_auc).toFixed(4)}</div>
+            <div class="metric-subtext">Std Dev: ±${(evalData.time_series_cv.std_pr_auc).toFixed(4)}</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-label">Optimal Threshold</div>
+            <div class="metric-value">${(evalData.final_model.optimal_threshold).toFixed(2)}</div>
+            <div class="metric-subtext">Min Business Loss: $${evalData.final_model.min_business_loss.toLocaleString()}</div>
+          </div>
+
+          <div class="metric-card">
+            <div class="metric-label">Without amount_paid</div>
+            <div class="metric-value">${(evalData.sanity_check_no_amount.pr_auc).toFixed(4)}</div>
+            <div class="metric-subtext">Velocity signals only</div>
+          </div>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <div class="metric-label" style="margin-bottom: 8px;">Baseline & Imbalance Comparison</div>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Method</th>
+                  <th>PR-AUC</th>
+                  <th>ROC-AUC</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Dummy Baseline</td>
+                  <td>${evalData.baselines.dummy_baseline ? evalData.baselines.dummy_baseline.pr_auc.toFixed(4) : "N/A"}</td>
+                  <td>${evalData.baselines.dummy_baseline ? evalData.baselines.dummy_baseline.roc_auc.toFixed(4) : "N/A"}</td>
+                </tr>
+                <tr>
+                  <td>Logistic Regression</td>
+                  <td>${evalData.baselines.logistic_regression ? evalData.baselines.logistic_regression.pr_auc.toFixed(4) : "N/A"}</td>
+                  <td>${evalData.baselines.logistic_regression ? evalData.baselines.logistic_regression.roc_auc.toFixed(4) : "N/A"}</td>
+                </tr>
+                <tr>
+                  <td>LightGBM (Unweighted)</td>
+                  <td>${evalData.imbalance_comparison.unweighted ? evalData.imbalance_comparison.unweighted.pr_auc.toFixed(4) : "N/A"}</td>
+                  <td>${evalData.imbalance_comparison.unweighted ? evalData.imbalance_comparison.unweighted.roc_auc.toFixed(4) : "N/A"}</td>
+                </tr>
+                <tr>
+                  <td>LightGBM (scale_pos_weight)</td>
+                  <td>${evalData.imbalance_comparison.scale_pos_weight ? evalData.imbalance_comparison.scale_pos_weight.pr_auc.toFixed(4) : "N/A"}</td>
+                  <td>${evalData.imbalance_comparison.scale_pos_weight ? evalData.imbalance_comparison.scale_pos_weight.roc_auc.toFixed(4) : "N/A"}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div class="metric-label" style="margin-bottom: 8px;">Concept Drift Check (KS Test)</div>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Feature</th>
+                  <th>KS Stat</th>
+                  <th>p-value</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${Object.entries(evalData.concept_drift || {}).map(([feat, info]) => `
+                  <tr>
+                    <td>${feat}</td>
+                    <td>${info.ks_statistic.toFixed(4)}</td>
+                    <td>${info.p_value.toFixed(4)}</td>
+                    <td style="color: ${info.is_drift_detected ? 'var(--status-error)' : 'var(--status-success)'};">
+                      ${info.is_drift_detected ? 'DRIFT' : 'STABLE'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      container.appendChild(card);
+    }
+
+    // Load Cycles Summary
+    async function loadCyclesSummary() {
+      const container = document.getElementById("cycles-summary-container");
+      container.innerHTML = `<div class="empty-state"><span class="loading-spinner"></span> Loading cycles summary...</div>`;
+
+      try {
+        const res = await fetch("/api/metrics/cycles");
+        const resp = await res.json();
+
+        if (resp.status === "NOT_YET_RUN") {
+          container.innerHTML = `<div class="empty-state">Status: Not yet run.<br>Run <code>scripts/05_detect_cycles.py</code> to execute 3-hop graph cycle detection.</div>`;
+          return;
+        }
+
+        const data = resp.data;
+        container.innerHTML = `
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">Detected Circular Funds Layering Schemes (A -> B -> C -> A)</span>
+              <span class="status-badge online">${data.total_detected_cycles.toLocaleString()} Cycles Detected</span>
+            </div>
+
+            <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-bottom: 16px;">
+              Git Commit: ${data.git_commit || "unknown"} | Timestamp: ${data.timestamp || "unknown"}
+            </div>
+
+            <div class="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Account A</th>
+                    <th>Account B</th>
+                    <th>Account C</th>
+                    <th>Amount 1 ($)</th>
+                    <th>Amount 2 ($)</th>
+                    <th>Amount 3 ($)</th>
+                    <th>Duration</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${(data.sample_cycles || []).map(row => `
+                    <tr>
+                      <td style="font-weight: 600; color: var(--accent-blue);">${row.account_A}</td>
+                      <td>${row.account_B}</td>
+                      <td>${row.account_C}</td>
+                      <td>$${row.amount_1.toFixed(2)}</td>
+                      <td>$${row.amount_2.toFixed(2)}</td>
+                      <td>$${row.amount_3.toFixed(2)}</td>
+                      <td>${(row.duration_seconds / 3600).toFixed(1)}h (${row.duration_seconds}s)</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        container.innerHTML = `<div class="empty-state" style="color: var(--status-error);">Failed to load cycles: ${err.message}</div>`;
+      }
+    }
+
+    // Load GCP Live Status
+    async function loadGcpStatus() {
+      const container = document.getElementById("gcp-status-container");
+      container.innerHTML = `<div class="empty-state"><span class="loading-spinner"></span> Querying live GCP resources via gcloud CLI...</div>`;
+
+      try {
+        const res = await fetch("/api/gcp/status");
+        const data = await res.json();
+
+        let html = `
+          <div class="grid-3" style="margin-bottom: 20px;">
+            <div class="metric-card">
+              <div class="metric-label">Active GCP Project</div>
+              <div class="metric-value" style="font-size: 16px;">${data.gcp_project_id}</div>
+              <div class="metric-subtext">Region: ${data.region}</div>
+            </div>
+
+            <div class="metric-card">
+              <div class="metric-label">Dataproc Cluster Status</div>
+              <div class="metric-value" style="font-size: 16px;">${data.clusters.items.length} Active</div>
+              <div class="metric-subtext">${data.clusters.items.length === 0 ? "Clusters deleted (Zero billing)" : "Cluster running"}</div>
+            </div>
+
+            <div class="metric-card">
+              <div class="metric-label">Cloud Storage Parquet</div>
+              <div class="metric-value" style="font-size: 16px;">${data.storage.exists ? "Available" : "Not Found"}</div>
+              <div class="metric-subtext">${data.storage.bucket_queried}</div>
+            </div>
+          </div>
+        `;
+
+        // Check if gcloud failed
+        if (!data.jobs.success) {
+          html += `
+            <div class="card" style="border-color: var(--status-error);">
+              <div class="card-header">
+                <span class="card-title" style="color: var(--status-error);">GCP gcloud Error (Raw Stderr)</span>
+              </div>
+              <div class="terminal-body" style="height: 120px; color: #fca5a5;">${data.jobs.raw_stderr || data.jobs.error}</div>
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="card" style="margin-bottom: 20px;">
+              <div class="card-header">
+                <span class="card-title">Live Dataproc Jobs History</span>
+                <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">${data.jobs.items.length} Jobs Recorded</span>
+              </div>
+
+              <div class="table-container">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Job ID</th>
+                      <th>Type</th>
+                      <th>Status</th>
+                      <th>Cluster</th>
+                      <th>Start Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${data.jobs.items.map(job => `
+                      <tr>
+                        <td style="font-weight: 600;">${job.reference ? job.reference.jobId : "unknown"}</td>
+                        <td>${job.pysparkJob ? "pyspark" : "spark"}</td>
+                        <td>
+                          <span class="status-badge ${job.status && job.status.state === 'DONE' ? 'online' : 'offline'}">
+                            ${job.status ? job.status.state : 'UNKNOWN'}
+                          </span>
+                        </td>
+                        <td>${job.placement ? job.placement.clusterName : "unknown"}</td>
+                        <td>${job.status ? job.status.stateStartTime : "unknown"}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }
+
+        container.innerHTML = html;
+      } catch (err) {
+        container.innerHTML = `<div class="empty-state" style="color: var(--status-error);">Failed to query GCP: ${err.message}</div>`;
+      }
+    }
+
+    // API Tester
+    function setPreset(type) {
+      if (type === "legit") {
+        document.getElementById("input_amount_paid").value = "50.00";
+        document.getElementById("input_sender_tx_count_1h").value = "1";
+        document.getElementById("input_sender_tx_count_24h").value = "2";
+        document.getElementById("input_sender_amount_sum_24h").value = "100.00";
+        document.getElementById("input_receiver_amount_sum_24h").value = "80.00";
+        document.getElementById("input_in_out_ratio_24h").value = "0.8000";
+      } else {
+        document.getElementById("input_amount_paid").value = "20000.00";
+        document.getElementById("input_sender_tx_count_1h").value = "15";
+        document.getElementById("input_sender_tx_count_24h").value = "45";
+        document.getElementById("input_sender_amount_sum_24h").value = "150000.00";
+        document.getElementById("input_receiver_amount_sum_24h").value = "145000.00";
+        document.getElementById("input_in_out_ratio_24h").value = "0.9667";
+      }
+    }
+
+    async function submitPrediction(e) {
+      e.preventDefault();
+      const btn = document.getElementById("predict-submit-btn");
+      const container = document.getElementById("predict-result-container");
+      const badge = document.getElementById("predict-status-badge");
+
+      btn.disabled = true;
+      btn.innerHTML = `<span class="loading-spinner"></span> Scoring transaction...`;
+
+      const payload = {
+        amount_paid: parseFloat(document.getElementById("input_amount_paid").value),
+        sender_tx_count_1h: parseInt(document.getElementById("input_sender_tx_count_1h").value),
+        sender_tx_count_24h: parseInt(document.getElementById("input_sender_tx_count_24h").value),
+        sender_amount_sum_24h: parseFloat(document.getElementById("input_sender_amount_sum_24h").value),
+        receiver_amount_sum_24h: parseFloat(document.getElementById("input_receiver_amount_sum_24h").value),
+        in_out_ratio_24h: parseFloat(document.getElementById("input_in_out_ratio_24h").value),
+      };
+
+      try {
+        const res = await fetch("/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+        btn.disabled = false;
+        btn.textContent = "Submit /predict Request";
+
+        if (!res.ok) {
+          container.innerHTML = `<div class="empty-state" style="color: var(--status-error);">Error ${res.status}: ${data.detail || "Scoring failed"}</div>`;
+          return;
+        }
+
+        badge.style.display = "inline-flex";
+        badge.className = data.is_flagged ? "status-badge offline" : "status-badge online";
+        badge.textContent = data.status;
+
+        container.innerHTML = `
+          <div style="margin-bottom: 16px;">
+            <div class="metric-card" style="margin-bottom: 12px;">
+              <div class="metric-label">Fraud Probability Score</div>
+              <div class="metric-value" style="color: ${data.is_flagged ? 'var(--status-error)' : 'var(--status-success)'};">
+                ${(data.fraud_score * 100).toFixed(2)}%
+              </div>
+              <div class="metric-subtext">Decision Threshold: 50.00% (${data.status})</div>
+            </div>
+
+            <div class="card" style="background-color: var(--bg-input); margin-bottom: 12px;">
+              <div class="metric-label">Natural Language SHAP Narrative</div>
+              <div style="font-size: 13px; color: var(--text-primary); font-family: var(--font-sans); line-height: 1.6;">
+                ${data.narrative_explanation}
+              </div>
+            </div>
+
+            <div class="metric-label" style="margin-bottom: 6px;">SHAP Feature Attribution Vector</div>
+            <div class="terminal-body" style="height: 160px; font-size: 11px;">${JSON.stringify(data.shap_explanations, null, 2)}</div>
+          </div>
+        `;
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = "Submit /predict Request";
+        container.innerHTML = `<div class="empty-state" style="color: var(--status-error);">${err.message}</div>`;
+      }
+    }
+
+    // Pytest Runner
+    async function triggerPytest() {
+      const btn = document.getElementById("run-tests-btn");
+      const term = document.getElementById("tests-terminal");
+      const meta = document.getElementById("tests-meta");
+
+      btn.disabled = true;
+      btn.innerHTML = `<span class="loading-spinner"></span> Running tests...`;
+      meta.textContent = "Executing pytest tests/ -vv...";
+      term.textContent = "[PYTEST RUN] Initializing test suite...\n";
+
+      try {
+        const res = await fetch("/api/tests/run", { method: "POST" });
+        const data = await res.json();
+
+        btn.disabled = false;
+        btn.textContent = "Run Pytest Suite";
+        meta.textContent = `Completed in ${data.duration_seconds}s (${data.status})`;
+
+        let output = `=== PYTEST SUITE RESULT: ${data.status} (Return Code: ${data.returncode}) ===\n`;
+        output += `Duration: ${data.duration_seconds}s | Timestamp: ${data.timestamp}\n\n`;
+        output += data.stdout;
+        if (data.stderr) output += `\n--- STDERR ---\n` + data.stderr;
+
+        term.textContent = output;
+        term.scrollTop = term.scrollHeight;
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = "Run Pytest Suite";
+        meta.textContent = "Error";
+        term.textContent += `\n[CLIENT ERROR] ${err.message}`;
+      }
+    }
+
+    // Initialize
+    checkHealth();
+  </script>
+</body>
+</html>

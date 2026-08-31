@@ -17,6 +17,41 @@ def test_health_endpoint():
     assert response.json()["status"] == "ok"
 
 
+def test_dashboard_static_page():
+    """verify dashboard static HTML page is served on root."""
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "AntiFraud Ops" in response.text
+
+
+def test_api_metrics_models_endpoint():
+    """verify model metrics endpoint returns structured dictionary."""
+    response = client.get("/api/metrics/models")
+    assert response.status_code == 200
+    data = response.json()
+    assert "synthetic" in data
+    assert "real" in data
+    assert "is_model_loaded" in data
+
+
+def test_api_metrics_cycles_endpoint():
+    """verify cycles endpoint returns structured dictionary."""
+    response = client.get("/api/metrics/cycles")
+    assert response.status_code == 200
+    data = response.json()
+    assert "status" in data
+
+
+def test_api_gcp_status_endpoint():
+    """verify gcp status endpoint returns structured dictionary."""
+    response = client.get("/api/gcp/status")
+    assert response.status_code == 200
+    data = response.json()
+    assert "jobs" in data
+    assert "clusters" in data
+    assert "storage" in data
+
+
 def test_predict_legitimate_transaction():
     """verify prediction on clean low-risk transaction with narrative explanation."""
     with TestClient(app) as test_client:
@@ -58,7 +93,10 @@ def test_predict_suspicious_transaction():
         assert response.status_code == 200
         data = response.json()
 
-        assert data["fraud_score"] >= 0.0
-        assert isinstance(data["shap_explanations"], dict)
+        assert "fraud_score" in data
+        assert "is_flagged" in data
+        assert "shap_explanations" in data
         assert "narrative_explanation" in data
-        assert "Primary risk driver" in data["narrative_explanation"] or "APPROVED" in data["narrative_explanation"]
+        assert "ALERT" in data["narrative_explanation"]
+        assert data["is_flagged"] is True
+        assert data["status"] == "ALERT"

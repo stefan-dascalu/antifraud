@@ -1,38 +1,64 @@
+import os
+import sys
+import json
+import time
 import pickle
+import subprocess
+from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Any, List, Optional
 import pandas as pd
 import numpy as np
 import shap
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-# global model and explainer handles
-MODEL_PATH = Path(__file__).resolve().parent.parent / "data" / "models" / "lightgbm_model.pkl"
+# project paths
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+MODELS_DIR = PROJECT_ROOT / "data" / "models"
+PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
+MODEL_PATH = MODELS_DIR / "lightgbm_model.pkl"
+SYNTHETIC_EVAL_PATH = MODELS_DIR / "evaluation_results_synthetic.json"
+REAL_EVAL_PATH = MODELS_DIR / "evaluation_results_real.json"
+CYCLES_SUMMARY_PATH = PROCESSED_DIR / "detected_cycles_summary.json"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
 model = None
 explainer = None
+
+
+def load_ml_model() -> bool:
+    """attempt to load model and explainer if available."""
+    global model, explainer
+    if MODEL_PATH.exists():
+        try:
+            with open(MODEL_PATH, "rb") as f:
+                model = pickle.load(f)
+            explainer = shap.TreeExplainer(model)
+            print("[INFO] LightGBM model and SHAP explainer loaded successfully.")
+            return True
+        except Exception as e:
+            print(f"[WARN] Error loading model: {e}")
+            model = None
+            explainer = None
+            return False
+    return False
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """lifespan context manager to load trained model and explainer on startup."""
-    global model, explainer
-    if not MODEL_PATH.exists():
-        raise RuntimeError(f"trained model file not found at: {MODEL_PATH}")
-
-    with open(MODEL_PATH, "rb") as f:
-        model = pickle.load(f)
-
-    explainer = shap.TreeExplainer(model)
-    print("successfully loaded trained lightgbm model and initialized shap explainer.")
+    load_ml_model()
     yield
 
 
-# initialize fastapi app with lifespan
+# initialize fastapi app
 app = FastAPI(
-    title="AML Fraud Detection API",
-    description="Containerized API for real-time transaction scoring and SHAP explainability.",
+    title="AML AntiFraud Operations Dashboard & API",
+    description="Operational interface for AML pipeline execution, model inspection, GCP tracking, and inference scoring.",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -59,13 +85,18 @@ class PredictionResponse(BaseModel):
     narrative_explanation: str
 
 
+class PipelineRunRequest(BaseModel):
+    """request payload for triggering a script."""
+
+    script_name: str
+
+
 def generate_narrative_explanation(
     fraud_score: float, is_flagged: bool, shap_dict: Dict[str, float], payload: TransactionPayload
 ) -> str:
     """convert raw SHAP contribution vector into a human-readable natural language narrative."""
-    # sort features by positive risk contribution
     sorted_features = sorted(shap_dict.items(), key=lambda x: x[1], reverse=True)
-    top_driver, top_val = sorted_features[0]
+    top_driver, _ = sorted_features[0]
 
     feature_descriptions = {
         "amount_paid": f"a high transaction amount of ${payload.amount_paid:,.2f}",
@@ -99,8 +130,10 @@ def health_check() -> Dict[str, str]:
 @app.post("/predict", response_model=PredictionResponse)
 def predict_fraud(payload: TransactionPayload) -> PredictionResponse:
     """score a transaction for laundering risk and generate shap feature contributions."""
+    global model, explainer
     if model is None or explainer is None:
-        raise HTTPException(status_code=500, detail="model is not loaded.")
+        if not load_ml_model():
+            raise HTTPException(status_code=503, detail="Trained model is not loaded on disk. Run scripts/04_train_models.py first.")
 
     feature_cols = [
         "amount_paid",
@@ -120,10 +153,8 @@ def predict_fraud(payload: TransactionPayload) -> PredictionResponse:
         payload.in_out_ratio_24h,
     ]], columns=feature_cols)
 
-    # predict risk probability
     fraud_score = float(model.predict_proba(input_df)[0, 1])
 
-    # calculate shap values for explanation
     shap_vals = explainer.shap_values(input_df)
     if isinstance(shap_vals, list):
         shap_array = shap_vals[1][0]
@@ -134,11 +165,9 @@ def predict_fraud(payload: TransactionPayload) -> PredictionResponse:
         col: round(float(val), 4) for col, val in zip(feature_cols, shap_array)
     }
 
-    # decision threshold
     is_flagged = fraud_score >= 0.5
     status = "ALERT" if is_flagged else "APPROVED"
 
-    # generate natural language SHAP narrative
     narrative = generate_narrative_explanation(fraud_score, is_flagged, shap_dict, payload)
 
     return PredictionResponse(
@@ -148,3 +177,239 @@ def predict_fraud(payload: TransactionPayload) -> PredictionResponse:
         shap_explanations=shap_dict,
         narrative_explanation=narrative,
     )
+
+
+# =========================================================================
+# DASHBOARD BACKEND API ENDPOINTS
+# =========================================================================
+
+ALLOWED_SCRIPTS = {
+    "01_prepare_sample_data.py": "scripts/01_prepare_sample_data.py",
+    "02_spark_eda_basics.py": "scripts/02_spark_eda_basics.py",
+    "03_build_features.py": "scripts/03_build_features.py",
+    "04_train_models.py": "scripts/04_train_models.py",
+    "05_detect_cycles.py": "scripts/05_detect_cycles.py",
+    "run_pipeline.py": "scripts/run_pipeline.py",
+}
+
+
+@app.post("/api/pipeline/run")
+def run_pipeline_script(req: PipelineRunRequest) -> Dict[str, Any]:
+    """execute a pipeline script and return stdout/stderr and execution status."""
+    script_name = req.script_name.strip()
+    if script_name not in ALLOWED_SCRIPTS:
+        raise HTTPException(status_code=400, detail=f"Invalid script name. Allowed: {list(ALLOWED_SCRIPTS.keys())}")
+
+    script_path = PROJECT_ROOT / ALLOWED_SCRIPTS[script_name]
+    if not script_path.exists():
+        raise HTTPException(status_code=404, detail=f"Script file not found: {script_path}")
+
+    start_time = time.time()
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(script_path)],
+            cwd=str(PROJECT_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=300,
+        )
+        duration = round(time.time() - start_time, 2)
+
+        # reload model if training script completed successfully
+        if script_name in ["04_train_models.py", "run_pipeline.py"] and proc.returncode == 0:
+            load_ml_model()
+
+        return {
+            "script_name": script_name,
+            "returncode": proc.returncode,
+            "status": "SUCCESS" if proc.returncode == 0 else "ERROR",
+            "stdout": proc.stdout,
+            "stderr": proc.stderr,
+            "duration_seconds": duration,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "script_name": script_name,
+            "returncode": -1,
+            "status": "TIMEOUT",
+            "stdout": "",
+            "stderr": "Execution timed out after 300 seconds.",
+            "duration_seconds": 300.0,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    except Exception as e:
+        return {
+            "script_name": script_name,
+            "returncode": -1,
+            "status": "FAILED",
+            "stdout": "",
+            "stderr": str(e),
+            "duration_seconds": round(time.time() - start_time, 2),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+
+@app.get("/api/metrics/models")
+def get_model_evaluation_metrics() -> Dict[str, Any]:
+    """read both synthetic and real model evaluation results directly from persistent JSON files."""
+    synthetic_data = None
+    real_data = None
+
+    if SYNTHETIC_EVAL_PATH.exists():
+        try:
+            with open(SYNTHETIC_EVAL_PATH, "r", encoding="utf-8") as f:
+                synthetic_data = json.load(f)
+        except Exception as e:
+            synthetic_data = {"error": f"Failed to parse {SYNTHETIC_EVAL_PATH.name}: {str(e)}"}
+
+    if REAL_EVAL_PATH.exists():
+        try:
+            with open(REAL_EVAL_PATH, "r", encoding="utf-8") as f:
+                real_data = json.load(f)
+        except Exception as e:
+            real_data = {"error": f"Failed to parse {REAL_EVAL_PATH.name}: {str(e)}"}
+
+    return {
+        "synthetic": synthetic_data,
+        "real": real_data,
+        "is_model_loaded": model is not None,
+    }
+
+
+@app.get("/api/metrics/cycles")
+def get_detected_cycles_summary() -> Dict[str, Any]:
+    """read graph detected cycles summary directly from persistent JSON file."""
+    if not CYCLES_SUMMARY_PATH.exists():
+        return {"data": None, "status": "NOT_YET_RUN", "message": "Run scripts/05_detect_cycles.py to view cycle metrics."}
+
+    try:
+        with open(CYCLES_SUMMARY_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return {"data": data, "status": "AVAILABLE"}
+    except Exception as e:
+        return {"data": None, "status": "ERROR", "message": f"Failed to read file: {str(e)}"}
+
+
+@app.get("/api/gcp/status")
+def get_gcp_live_status() -> Dict[str, Any]:
+    """query gcloud CLI live for Dataproc jobs, clusters, and GCS storage status."""
+    start_time = time.time()
+    
+    # 1. query active project
+    proj_proc = subprocess.run(
+        ["gcloud", "config", "get-value", "project"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    current_project = proj_proc.stdout.strip() if proj_proc.returncode == 0 else "unknown"
+
+    # 2. query dataproc jobs
+    jobs_proc = subprocess.run(
+        ["gcloud", "dataproc", "jobs", "list", "--region=us-east1", "--format=json"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    jobs_data = []
+    jobs_error = None
+    if jobs_proc.returncode == 0:
+        try:
+            jobs_data = json.loads(jobs_proc.stdout) if jobs_proc.stdout.strip() else []
+        except Exception as e:
+            jobs_error = f"JSON parse error on jobs output: {str(e)}"
+    else:
+        jobs_error = jobs_proc.stderr.strip() or f"gcloud exit code {jobs_proc.returncode}"
+
+    # 3. query dataproc clusters
+    clusters_proc = subprocess.run(
+        ["gcloud", "dataproc", "clusters", "list", "--region=us-east1", "--format=json"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    clusters_data = []
+    clusters_error = None
+    if clusters_proc.returncode == 0:
+        try:
+            clusters_data = json.loads(clusters_proc.stdout) if clusters_proc.stdout.strip() else []
+        except Exception as e:
+            clusters_error = f"JSON parse error on clusters output: {str(e)}"
+    else:
+        clusters_error = clusters_proc.stderr.strip() or f"gcloud exit code {clusters_proc.returncode}"
+
+    # 4. query GCS bucket
+    bucket_url = f"gs://antifraud-data-{current_project}/processed/"
+    storage_proc = subprocess.run(
+        ["gcloud", "storage", "ls", bucket_url],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    return {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "query_duration_seconds": round(time.time() - start_time, 2),
+        "gcp_project_id": current_project,
+        "region": "us-east1",
+        "jobs": {
+            "success": jobs_proc.returncode == 0,
+            "items": jobs_data,
+            "error": jobs_error,
+            "raw_stderr": jobs_proc.stderr.strip(),
+        },
+        "clusters": {
+            "success": clusters_proc.returncode == 0,
+            "items": clusters_data,
+            "error": clusters_error,
+            "raw_stderr": clusters_proc.stderr.strip(),
+        },
+        "storage": {
+            "bucket_queried": bucket_url,
+            "exists": storage_proc.returncode == 0,
+            "output": storage_proc.stdout.strip(),
+            "raw_stderr": storage_proc.stderr.strip(),
+        },
+    }
+
+
+@app.post("/api/tests/run")
+def run_pytest_suite() -> Dict[str, Any]:
+    """execute pytest suite live and return raw output."""
+    start_time = time.time()
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "tests/", "-vv"],
+            cwd=str(PROJECT_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=120,
+        )
+        duration = round(time.time() - start_time, 2)
+        return {
+            "returncode": proc.returncode,
+            "status": "PASSED" if proc.returncode == 0 else "FAILED",
+            "stdout": proc.stdout,
+            "stderr": proc.stderr,
+            "duration_seconds": duration,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    except Exception as e:
+        return {
+            "returncode": -1,
+            "status": "ERROR",
+            "stdout": "",
+            "stderr": str(e),
+            "duration_seconds": round(time.time() - start_time, 2),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+
+# Mount static assets if directory exists
+STATIC_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")

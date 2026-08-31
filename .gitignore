@@ -11,6 +11,7 @@ metastore_db/
 # mlflow experiment tracking local store
 mlruns/
 mlartifacts/
+mlflow.db
 
 # data & model artifacts
 data/
