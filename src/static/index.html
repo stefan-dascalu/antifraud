@@ -31,6 +31,7 @@
       --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", "Consolas", monospace;
       --diagram-node-bg: #1e293b;
       --diagram-node-border: #334155;
+      --diagram-node-active: #3b82f6;
       --diagram-line: #475569;
     }
 
@@ -58,6 +59,7 @@
       --badge-real-border: #059669;
       --diagram-node-bg: #f1f5f9;
       --diagram-node-border: #cbd5e1;
+      --diagram-node-active: #2563eb;
       --diagram-line: #94a3b8;
     }
 
@@ -239,7 +241,7 @@
       display: none;
       flex-direction: column;
       gap: 24px;
-      max-width: 1200px;
+      max-width: 1240px;
     }
 
     .view-content.active {
@@ -502,35 +504,46 @@
       to { transform: rotate(360deg); }
     }
 
-    /* Architecture Flow Diagram Styles */
-    .flow-diagram-container {
+    /* Interactive Architecture Master-Detail Styles */
+    .arch-layout {
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .flow-diagram-column {
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      padding: 24px;
+      gap: 10px;
+      padding: 18px;
       background-color: var(--bg-input);
       border: 1px solid var(--border-subtle);
       border-radius: 8px;
-      position: relative;
     }
 
     .flow-node {
       background-color: var(--diagram-node-bg);
       border: 1px solid var(--diagram-node-border);
       border-radius: 6px;
-      padding: 14px 18px;
+      padding: 12px 16px;
       cursor: pointer;
-      position: relative;
-      transition: all 0.2s ease;
+      transition: all 0.15s ease;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      user-select: none;
     }
 
     .flow-node:hover {
       border-color: var(--accent-blue);
-      box-shadow: 0 2px 8px rgba(59, 130, 246, 0.15);
       transform: translateX(4px);
+    }
+
+    .flow-node.selected {
+      border-color: var(--diagram-node-active);
+      background-color: var(--bg-surface-elevated);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
     }
 
     .flow-node-title {
@@ -544,41 +557,89 @@
       font-size: 11px;
       color: var(--text-muted);
       font-family: var(--font-mono);
+      margin-top: 2px;
     }
 
     .flow-connector {
       display: flex;
       justify-content: center;
       align-items: center;
-      height: 18px;
+      height: 14px;
       color: var(--diagram-line);
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11px;
       user-select: none;
     }
 
-    .flow-tooltip {
-      display: none;
-      position: absolute;
-      left: 102%;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 360px;
-      background-color: var(--bg-surface-elevated);
+    .stage-inspector-card {
+      background-color: var(--bg-input);
       border: 1px solid var(--border-subtle);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-      padding: 14px 16px;
-      border-radius: 6px;
-      font-size: 12px;
-      color: var(--text-secondary);
-      font-family: var(--font-sans);
-      line-height: 1.5;
-      z-index: 50;
-      pointer-events: none;
+      border-radius: 8px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: sticky;
+      top: 20px;
     }
 
-    .flow-node:hover .flow-tooltip {
-      display: block;
+    .inspector-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .inspector-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+    }
+
+    .inspector-path {
+      font-size: 11px;
+      color: var(--accent-blue);
+      font-family: var(--font-mono);
+      margin-top: 4px;
+    }
+
+    .inspector-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .inspector-section-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .inspector-section-content {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.6;
+    }
+
+    .inspector-badge-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    .inspector-pill {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      background-color: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      padding: 3px 8px;
+      border-radius: 4px;
+      color: var(--text-primary);
     }
 
     /* Decision Cards */
@@ -737,104 +798,119 @@
     <div id="view-architecture" class="view-content">
       <div class="card">
         <div class="card-header">
-          <span class="card-title">1. End-to-End Pipeline Architecture & Flow</span>
-          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Hover over any stage node for detailed engineering specification</span>
+          <span class="card-title">1. Interactive Pipeline Architecture & Stage Inspector</span>
+          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Click any stage node on the left to inspect technical specifications</span>
         </div>
 
-        <div class="flow-diagram-container">
-          <!-- Node 1 -->
-          <div class="flow-node">
-            <div>
-              <div class="flow-node-title">1. Raw CSV Ingestion</div>
-              <div class="flow-node-meta">data/raw/HI-Small_Trans.csv (IBM AML) or ibm_aml_sample.csv</div>
+        <div class="arch-layout">
+          <!-- Left Column: Flow Nodes -->
+          <div class="flow-diagram-column">
+            <!-- Node 1 -->
+            <div class="flow-node selected" id="node-1" onclick="selectStage(1)">
+              <div>
+                <div class="flow-node-title">1. Raw CSV Ingestion</div>
+                <div class="flow-node-meta">data/raw/HI-Small_Trans.csv (IBM AML) or sample</div>
+              </div>
+              <span class="status-badge" style="font-size: 10px;">SOURCE</span>
             </div>
-            <span class="status-badge" style="font-size: 10px;">INGESTION</span>
-            <div class="flow-tooltip">
-              <strong>Raw CSV Ingestion:</strong> Ingests raw financial transaction logs from CSV files (5M+ rows in official IBM AML benchmark or 10k synthetic development dataset). Reads fields including Timestamp, Sender/Receiver Banks & Accounts, Amounts Paid/Received, and Currencies.
+
+            <div class="flow-connector">│<br>▼</div>
+
+            <!-- Node 2 -->
+            <div class="flow-node" id="node-2" onclick="selectStage(2)">
+              <div>
+                <div class="flow-node-title">2. PySpark Validation & Cleaning</div>
+                <div class="flow-node-meta">src/features.py (validate_raw_transactions)</div>
+              </div>
+              <span class="status-badge" style="font-size: 10px;">VALIDATION</span>
+            </div>
+
+            <div class="flow-connector">│<br>▼</div>
+
+            <!-- Node 3 -->
+            <div class="flow-node" id="node-3" onclick="selectStage(3)">
+              <div>
+                <div class="flow-node-title">3. Window & Graph Joins</div>
+                <div class="flow-node-meta">Window.rangeBetween(-86400, 0) & 3-hop Joins</div>
+              </div>
+              <span class="status-badge" style="font-size: 10px;">FEATURES</span>
+            </div>
+
+            <div class="flow-connector">│<br>▼</div>
+
+            <!-- Node 4 -->
+            <div class="flow-node" id="node-4" onclick="selectStage(4)">
+              <div>
+                <div class="flow-node-title">4. Parquet Feature Store</div>
+                <div class="flow-node-meta">data/processed/features.parquet (Snappy)</div>
+              </div>
+              <span class="status-badge" style="font-size: 10px;">STORAGE</span>
+            </div>
+
+            <div class="flow-connector">│<br>▼</div>
+
+            <!-- Node 5 -->
+            <div class="flow-node" id="node-5" onclick="selectStage(5)">
+              <div>
+                <div class="flow-node-title">5. Temporal Train/Test Split</div>
+                <div class="flow-node-meta">src/models.py (80/20 Chronological Cutoff)</div>
+              </div>
+              <span class="status-badge" style="font-size: 10px;">SPLIT</span>
+            </div>
+
+            <div class="flow-connector">│<br>▼</div>
+
+            <!-- Node 6 -->
+            <div class="flow-node" id="node-6" onclick="selectStage(6)">
+              <div>
+                <div class="flow-node-title">6. LightGBM + Optuna + MLflow</div>
+                <div class="flow-node-meta">scripts/04_train_models.py (Threshold Tuning)</div>
+              </div>
+              <span class="status-badge" style="font-size: 10px;">MODELING</span>
+            </div>
+
+            <div class="flow-connector">│<br>▼</div>
+
+            <!-- Node 7 -->
+            <div class="flow-node" id="node-7" onclick="selectStage(7)">
+              <div>
+                <div class="flow-node-title">7. FastAPI + SHAP NLP Serving</div>
+                <div class="flow-node-meta">src/api.py (Docker + GitHub Actions CI)</div>
+              </div>
+              <span class="status-badge online" style="font-size: 10px;">SERVING</span>
             </div>
           </div>
 
-          <div class="flow-connector">│<br>▼</div>
-
-          <!-- Node 2 -->
-          <div class="flow-node">
-            <div>
-              <div class="flow-node-title">2. PySpark Validation & Cleaning</div>
-              <div class="flow-node-meta">src/features.py (validate_raw_transactions)</div>
+          <!-- Right Column: Interactive Stage Inspector -->
+          <div class="stage-inspector-card" id="stage-inspector">
+            <div class="inspector-header">
+              <div>
+                <div class="inspector-title" id="insp-title">1. Raw CSV Ingestion</div>
+                <div class="inspector-path" id="insp-path">Path: data/raw/HI-Small_Trans.csv (or ibm_aml_sample.csv)</div>
+              </div>
+              <span class="status-badge" id="insp-badge">STAGE 1 / 7</span>
             </div>
-            <span class="status-badge" style="font-size: 10px;">VALIDATION</span>
-            <div class="flow-tooltip">
-              <strong>PySpark Data Validation & Schema Cleaning:</strong> Enforces schema integrity, non-negative amounts, and null key checks via <code>validate_raw_transactions</code>. Standardizes column headers to snake_case and converts raw ISO timestamps into UNIX epoch seconds (<code>timestamp_unix</code>) for deterministic range window joins.
-            </div>
-          </div>
 
-          <div class="flow-connector">│<br>▼</div>
-
-          <!-- Node 3 -->
-          <div class="flow-node">
-            <div>
-              <div class="flow-node-title">3. PySpark Window & Graph Joins</div>
-              <div class="flow-node-meta">Window.rangeBetween(-86400, 0) & 3-hop Self-Joins</div>
+            <div class="inspector-section">
+              <div class="inspector-section-label">Engineering Overview</div>
+              <div class="inspector-section-content" id="insp-desc">
+                Ingests raw financial transaction logs from CSV files (5M+ rows in official IBM AML benchmark or 10k synthetic development dataset). Reads mandatory fields including Timestamp, Sender/Receiver Banks & Accounts, Amounts Paid/Received, and Currencies.
+              </div>
             </div>
-            <span class="status-badge" style="font-size: 10px;">FEATURES</span>
-            <div class="flow-tooltip">
-              <strong>Window & Self-Join Transformations:</strong> Computes backward-looking rolling 1-hour and 24-hour account behavioral signals (<code>sender_tx_count_24h</code>, <code>in_out_ratio_24h</code>) using <code>rangeBetween(-86400, 0)</code>, guaranteeing zero future data leakage. Identifies 3-hop circular layering funds schemes ($A \rightarrow B \rightarrow C \rightarrow A$) through temporal Spark self-joins.
-            </div>
-          </div>
 
-          <div class="flow-connector">│<br>▼</div>
-
-          <!-- Node 4 -->
-          <div class="flow-node">
-            <div>
-              <div class="flow-node-title">4. Parquet Feature Store</div>
-              <div class="flow-node-meta">data/processed/features.parquet (Snappy Compression)</div>
+            <div class="inspector-section">
+              <div class="inspector-section-label">Key Operations & Safeguards</div>
+              <div class="inspector-section-content" id="insp-ops">
+                Dynamic dataset detection: automatically prioritizes <code>HI-Small_Trans.csv</code> if present on disk; otherwise falls back to local sample dataset.
+              </div>
             </div>
-            <span class="status-badge" style="font-size: 10px;">STORAGE</span>
-            <div class="flow-tooltip">
-              <strong>Columnar Parquet Feature Store:</strong> Persists engineered feature tables using Snappy compression to disk or Cloud Storage (<code>gs://.../processed/features.parquet/</code>), enabling fast columnar selective queries and high I/O throughput.
-            </div>
-          </div>
 
-          <div class="flow-connector">│<br>▼</div>
-
-          <!-- Node 5 -->
-          <div class="flow-node">
-            <div>
-              <div class="flow-node-title">5. Temporal Train/Test Split</div>
-              <div class="flow-node-meta">src/models.py (80% Train / 20% Test Chronological Cutoff)</div>
-            </div>
-            <span class="status-badge" style="font-size: 10px;">DATA SPLIT</span>
-            <div class="flow-tooltip">
-              <strong>Temporal Chronological Split:</strong> Sorts transactions strictly by timestamp and partitions the earliest 80% for training and the latest 20% for testing. Prevents look-ahead bias and temporal data leakage that occurs with standard random shuffling.
-            </div>
-          </div>
-
-          <div class="flow-connector">│<br>▼</div>
-
-          <!-- Node 6 -->
-          <div class="flow-node">
-            <div>
-              <div class="flow-node-title">6. LightGBM + Optuna + MLflow</div>
-              <div class="flow-node-meta">scripts/04_train_models.py (Threshold & Cost Tuning)</div>
-            </div>
-            <span class="status-badge" style="font-size: 10px;">MODELING</span>
-            <div class="flow-tooltip">
-              <strong>Model Training & Cost Optimization:</strong> Evaluates baseline models, conducts Optuna hyperparameter optimization with 5-fold Time-Series CV, executes Kolmogorov-Smirnov concept drift checks, optimizes decision threshold against business financial loss ($50 FP / $500 FN), and logs all runs to MLflow.
-            </div>
-          </div>
-
-          <div class="flow-connector">│<br>▼</div>
-
-          <!-- Node 7 -->
-          <div class="flow-node">
-            <div>
-              <div class="flow-node-title">7. FastAPI + SHAP NLP Serving</div>
-              <div class="flow-node-meta">src/api.py (Docker + GitHub Actions CI)</div>
-            </div>
-            <span class="status-badge online" style="font-size: 10px;">SERVING</span>
-            <div class="flow-tooltip">
-              <strong>REST API & Real-time Explainability:</strong> Containerized FastAPI microservice exposing <code>POST /predict</code>. Evaluates transactions using TreeExplainer SHAP attribution vectors and translates risk drivers into natural language human-readable narrative explanations for AML compliance officers.
+            <div class="inspector-section">
+              <div class="inspector-section-label">Outputs & Artifacts</div>
+              <div class="inspector-badge-list" id="insp-tags">
+                <span class="inspector-pill">Raw Ingestion DataFrame</span>
+                <span class="inspector-pill">Uncleaned Schema</span>
+              </div>
             </div>
           </div>
         </div>
@@ -1028,7 +1104,7 @@
       pipeline: { title: "Pipeline Execution Runner", subtitle: "Execute local PySpark and model engineering scripts." },
       models: { title: "Model Evaluation Benchmarks", subtitle: "Read directly from persistent evaluation JSON files." },
       cycles: { title: "Graph Cycles Detection", subtitle: "Inspect 3-hop short cycles detected in transaction logs." },
-      architecture: { title: "Architecture & Engineering Decisions", subtitle: "End-to-end pipeline flow diagram and design rationale." },
+      architecture: { title: "Architecture & Engineering Decisions", subtitle: "Interactive pipeline architecture specification and design rationale." },
       gcp: { title: "Google Cloud Platform Status", subtitle: "Query live Dataproc jobs, clusters, and GCS storage status." },
       tester: { title: "Inference API Tester", subtitle: "Test /predict endpoint with custom payloads and SHAP narrative." },
       tests: { title: "Pytest Test Suite", subtitle: "Execute automated unit test suite across features, models, and API." }
@@ -1050,6 +1126,84 @@
       if (viewKey === "models") loadModelMetrics();
       if (viewKey === "cycles") loadCyclesSummary();
       if (viewKey === "gcp") loadGcpStatus();
+    }
+
+    // Architecture Stages Data
+    const stageDetails = {
+      1: {
+        title: "1. Raw CSV Ingestion",
+        path: "data/raw/HI-Small_Trans.csv (IBM AML) or ibm_aml_sample.csv",
+        badge: "STAGE 1 / 7",
+        desc: "Ingests raw financial transaction logs from CSV files (5M+ rows in official IBM AML benchmark or 10k synthetic development dataset). Reads mandatory fields including Timestamp, Sender/Receiver Banks & Accounts, Amounts Paid/Received, and Currencies.",
+        ops: "Dynamic dataset detection: automatically prioritizes <code>HI-Small_Trans.csv</code> if present on disk; otherwise falls back to local sample dataset. Lazy schema inference via PySpark <code>header=True</code>.",
+        tags: ["Raw CSV Data", "IBM AML Benchmark", "Dynamic Source Routing"]
+      },
+      2: {
+        title: "2. PySpark Data Validation & Schema Cleaning",
+        path: "src/features.py (validate_raw_transactions & clean_raw_transactions)",
+        badge: "STAGE 2 / 7",
+        desc: "Enforces strict data integrity constraints via <code>validate_raw_transactions</code> before feature computation. Validates mandatory schema fields, rejects negative transaction amounts, and filters out null account keys.",
+        ops: "Standardizes raw column headers to snake_case format. Converts raw ISO timestamp strings into UNIX epoch seconds (<code>timestamp_unix</code>) for deterministic range window calculations.",
+        tags: ["Schema Enforcement", "Non-Negative Constraints", "UNIX Epoch Conversion"]
+      },
+      3: {
+        title: "3. PySpark Window & Graph Joins",
+        path: "src/features.py (compute_rolling_features) & scripts/05_detect_cycles.py",
+        badge: "STAGE 3 / 7",
+        desc: "Computes backward-looking rolling 1-hour and 24-hour account behavioral signals using <code>Window.partitionBy().orderBy().rangeBetween(-86400, 0)</code>, guaranteeing zero future data leakage. Computes transaction counts, volume sums, and pass-through in/out ratio.",
+        ops: "Executes 3-hop PySpark self-joins within a 24-hour frame constraint ($A \\rightarrow B \\rightarrow C \\rightarrow A$) to isolate cyclic funds layering schemes directly within Spark SQL.",
+        tags: ["Rolling Windows", "Zero Leakage (rangeBetween)", "In/Out Mule Ratio", "3-Hop Cycle Detection"]
+      },
+      4: {
+        title: "4. Columnar Parquet Feature Store",
+        path: "data/processed/features.parquet (or gs://.../processed/features.parquet/)",
+        badge: "STAGE 4 / 7",
+        desc: "Persists engineered feature tables using Snappy compression to local disk or Google Cloud Storage (GCS). Parquet's columnar structure optimizes memory bandwidth and I/O efficiency.",
+        ops: "Enables column projection pushdown (loading only requested feature columns) and predicate pushdown. Provides shared feature store for training and verification.",
+        tags: ["Snappy Parquet", "GCS Bucket Store", "Column Projection"]
+      },
+      5: {
+        title: "5. Temporal Train/Test Split (80/20 Cutoff)",
+        path: "src/models.py (temporal_train_test_split)",
+        badge: "STAGE 5 / 7",
+        desc: "Partitions transaction data strictly chronologically (first 80% train, last 20% test) by timestamp. Completely prevents look-ahead bias and temporal data leakage that occurs with standard random shuffling.",
+        ops: "Sorts records deterministically by timestamp epoch. Verifies class distributions across temporal splits and prepares matrices for chronological cross-validation.",
+        tags: ["Chronological 80/20 Cutoff", "Anti-Leakage Guarantee", "Time-Series Preparation"]
+      },
+      6: {
+        title: "6. LightGBM + Optuna Tuning + MLflow",
+        path: "scripts/04_train_models.py (optimize_lightgbm & evaluate_model_performance)",
+        badge: "STAGE 6 / 7",
+        desc: "Trains baseline models (Dummy, Logistic Regression) and tunes LightGBM hyperparameters with Optuna over 5-fold Time-Series Cross-Validation. Evaluates Kolmogorov-Smirnov concept drift and sanity check without <code>amount_paid</code>.",
+        ops: "Optimizes decision threshold against asymmetric business financial loss function: $\\text{Cost} = (\\text{FP} \\times \\$50) + (\\text{FN} \\times \\$500)$. Logs parameters, metrics, and models to MLflow.",
+        tags: ["Optuna Tuning", "TimeSeriesSplit (5-Fold)", "KS Concept Drift", "Cost Threshold Optimization", "MLflow Logging"]
+      },
+      7: {
+        title: "7. FastAPI + SHAP NLP Serving & Docker",
+        path: "src/api.py (FastAPI microservice, TreeExplainer, narrative generation)",
+        badge: "STAGE 7 / 7",
+        desc: "Containerized REST API exposing <code>POST /predict</code>. Evaluates live transaction payloads, calculates exact TreeExplainer SHAP attribution vectors, and generates natural language risk narratives for compliance officers.",
+        ops: "Dockerized using <code>python:3.11-slim</code> with <code>libgomp1</code>. Automated regression testing and linting verified in CI via GitHub Actions.",
+        tags: ["FastAPI Microservice", "TreeExplainer SHAP", "Natural Language Narratives", "Docker Container", "GitHub Actions CI"]
+      }
+    };
+
+    function selectStage(stageNum) {
+      document.querySelectorAll(".flow-node").forEach(el => el.classList.remove("selected"));
+      const nodeEl = document.getElementById("node-" + stageNum);
+      if (nodeEl) nodeEl.classList.add("selected");
+
+      const data = stageDetails[stageNum];
+      if (!data) return;
+
+      document.getElementById("insp-title").textContent = data.title;
+      document.getElementById("insp-path").textContent = "Path: " + data.path;
+      document.getElementById("insp-badge").textContent = data.badge;
+      document.getElementById("insp-desc").innerHTML = data.desc;
+      document.getElementById("insp-ops").innerHTML = data.ops;
+      
+      const tagsContainer = document.getElementById("insp-tags");
+      tagsContainer.innerHTML = data.tags.map(t => `<span class="inspector-pill">${t}</span>`).join('');
     }
 
     // Theme Management
