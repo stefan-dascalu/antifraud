@@ -561,32 +561,28 @@
       background-color: var(--bg-input);
       border: 1px solid var(--border-subtle);
       border-radius: 6px;
-      padding: 16px;
-      position: relative;
-      overflow-x: auto;
+      padding: 14px 16px;
+      width: 100%;
+      box-sizing: border-box;
     }
 
-    .dag-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      min-width: 800px;
-    }
-
-    .dag-row {
+    .dag-flow-row {
       display: flex;
       align-items: center;
-      gap: 16px;
+      justify-content: space-between;
+      width: 100%;
+      gap: 6px;
     }
 
     .dag-node {
       background-color: var(--dag-node-bg);
       border: 1px solid var(--dag-node-border);
       border-radius: 4px;
-      padding: 10px 14px;
+      padding: 8px 10px;
       cursor: pointer;
       transition: all 0.15s ease;
-      min-width: 220px;
+      flex: 1;
+      min-width: 0;
       user-select: none;
     }
 
@@ -598,30 +594,37 @@
     .dag-node.selected {
       border-color: var(--dag-node-active);
       background-color: var(--bg-surface-elevated);
-      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
     }
 
     .dag-node-title {
-      font-size: 12px;
-      font-weight: 600;
+      font-size: 11px;
+      font-weight: 700;
       font-family: var(--font-mono);
       color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .dag-node-file {
-      font-size: 10px;
+      font-size: 9px;
       color: var(--accent-blue);
       font-family: var(--font-mono);
       margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .dag-arrow {
       color: var(--dag-line);
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11px;
       display: flex;
       align-items: center;
       justify-content: center;
+      flex-shrink: 0;
     }
 
     /* Known Limitations Structured Cards */
@@ -727,118 +730,116 @@
       <div class="card">
         <div class="card-header">
           <span class="card-title">Pipeline Directed Acyclic Graph (DAG)</span>
-          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Click any node to inspect function backing, input/output schemas, and guarantees</span>
+          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">10-Stage Pipeline Flow — Click any node to inspect technical functions, safeguards, and schema keys</span>
         </div>
 
-        <div class="grid-2" style="align-items: start;">
-          <!-- Left Column: DAG Flowchart -->
-          <div class="dag-container">
-            <div class="dag-grid">
-              <!-- Stage 1 -->
-              <div class="dag-row">
-                <div class="dag-node selected" id="dag-node-1" onclick="selectDagStage(1)">
-                  <div class="dag-node-title">1. Raw CSV Ingestion</div>
-                  <div class="dag-node-file">scripts/01_prepare_sample_data.py</div>
-                </div>
-                <div class="dag-arrow">→</div>
-                <div class="dag-node" id="dag-node-2" onclick="selectDagStage(2)">
-                  <div class="dag-node-title">2. Ingestion Validation & FX</div>
-                  <div class="dag-node-file">src/features.py: validate_raw_transactions</div>
-                </div>
-              </div>
+        <!-- Full-Width Flow Canvas -->
+        <div class="dag-container">
+          <!-- Phase A: Data Engineering & Feature Store -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <span style="font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">
+              Phase A: Distributed Ingestion, Ego-Network & Feature Store (PySpark)
+            </span>
+            <span class="v-badge verified" style="font-size: 9px;">PYSPARK / GCS</span>
+          </div>
 
-              <div class="dag-arrow" style="justify-content: flex-start; padding-left: 100px;">↓</div>
-
-              <!-- Stage 3 (Dual Branch: Window Features + Graph Cycle Extraction) -->
-              <div class="dag-row">
-                <div class="dag-node" id="dag-node-3a" onclick="selectDagStage(3)">
-                  <div class="dag-node-title">3a. Rolling Behavioral Windows</div>
-                  <div class="dag-node-file">src/features.py: compute_account_behavioral_features</div>
-                </div>
-                <div class="dag-arrow">+</div>
-                <div class="dag-node" id="dag-node-3b" onclick="selectDagStage(3)" style="border-color: var(--accent-indigo);">
-                  <div class="dag-node-title">3b. 3-Hop Graph Cycle Joins</div>
-                  <div class="dag-node-file">src/features.py: tag_graph_cycle_features (is_in_cycle)</div>
-                </div>
-              </div>
-
-              <div class="dag-arrow" style="justify-content: flex-start; padding-left: 220px;">↓ (Merge)</div>
-
-              <!-- Stage 4 & 5 -->
-              <div class="dag-row">
-                <div class="dag-node" id="dag-node-4" onclick="selectDagStage(4)">
-                  <div class="dag-node-title">4. Snappy Parquet Feature Store</div>
-                  <div class="dag-node-file">data/processed/features.parquet</div>
-                </div>
-                <div class="dag-arrow">→</div>
-                <div class="dag-node" id="dag-node-5" onclick="selectDagStage(5)">
-                  <div class="dag-node-title">5. Temporal Chronological Split</div>
-                  <div class="dag-node-file">src/models.py: temporal_train_test_split (80/20)</div>
-                </div>
-              </div>
-
-              <div class="dag-arrow" style="justify-content: flex-start; padding-left: 100px;">↓</div>
-
-              <!-- Stage 6 & 7 -->
-              <div class="dag-row">
-                <div class="dag-node" id="dag-node-6" onclick="selectDagStage(6)">
-                  <div class="dag-node-title">6. Baselines, 4-Way Ablation & Optuna</div>
-                  <div class="dag-node-file">scripts/04_train_models.py: optimize_lightgbm</div>
-                </div>
-                <div class="dag-arrow">→</div>
-                <div class="dag-node" id="dag-node-7" onclick="selectDagStage(7)">
-                  <div class="dag-node-title">7. Cost Threshold Optimization</div>
-                  <div class="dag-node-file">src/models.py: find_optimal_business_threshold</div>
-                </div>
-              </div>
-
-              <div class="dag-arrow" style="justify-content: flex-start; padding-left: 100px;">↓</div>
-
-              <!-- Stage 8, 9, 10 -->
-              <div class="dag-row">
-                <div class="dag-node" id="dag-node-8" onclick="selectDagStage(8)">
-                  <div class="dag-node-title">8. MLflow Model Governance</div>
-                  <div class="dag-node-file">mlflow.lightgbm.log_model</div>
-                </div>
-                <div class="dag-arrow">→</div>
-                <div class="dag-node" id="dag-node-9" onclick="selectDagStage(9)">
-                  <div class="dag-node-title">9. FastAPI + SHAP NLP Serving</div>
-                  <div class="dag-node-file">src/api.py: POST /predict</div>
-                </div>
-              </div>
+          <div class="dag-flow-row">
+            <div class="dag-node selected" id="dag-node-1" onclick="selectDagStage(1)">
+              <div class="dag-node-title">1. Raw Ingestion</div>
+              <div class="dag-node-file">01_prepare_sample_data.py</div>
+            </div>
+            <div class="dag-arrow">→</div>
+            <div class="dag-node" id="dag-node-2" onclick="selectDagStage(2)">
+              <div class="dag-node-title">2. Ingestion Validation & FX</div>
+              <div class="dag-node-file">src/features.py: validate</div>
+            </div>
+            <div class="dag-arrow">→</div>
+            <div class="dag-node" id="dag-node-3" onclick="selectDagStage(3)">
+              <div class="dag-node-title">3. Behavioral & Graph Joins</div>
+              <div class="dag-node-file">Windows + Cycles + Degrees</div>
+            </div>
+            <div class="dag-arrow">→</div>
+            <div class="dag-node" id="dag-node-4" onclick="selectDagStage(4)">
+              <div class="dag-node-title">4. Parquet Feature Store</div>
+              <div class="dag-node-file">features.parquet (Snappy)</div>
+            </div>
+            <div class="dag-arrow">→</div>
+            <div class="dag-node" id="dag-node-5" onclick="selectDagStage(5)">
+              <div class="dag-node-title">5. 3-Way Temporal Split</div>
+              <div class="dag-node-file">70% Train / 10% Cal / 20% Test</div>
             </div>
           </div>
 
-          <!-- Right Column: Inspector -->
-          <div class="metric-card" id="dag-inspector-panel">
-            <div class="card-header" style="margin-bottom: 8px;">
-              <div>
-                <div style="font-size: 13px; font-weight: 700; font-family: var(--font-mono); color: var(--text-primary);" id="dag-insp-title">1. Raw CSV Ingestion</div>
-                <div style="font-size: 11px; color: var(--accent-blue); font-family: var(--font-mono); margin-top: 2px;" id="dag-insp-file">scripts/01_prepare_sample_data.py</div>
-              </div>
-              <span class="v-badge verified" id="dag-insp-badge">VERIFIED STAGE</span>
+          <!-- Phase Transition Divider -->
+          <div style="display: flex; justify-content: flex-end; padding-right: 60px; margin: 4px 0;">
+            <div class="dag-arrow" style="font-size: 13px; color: var(--accent-blue);">↓ (Feature Store Feed)</div>
+          </div>
+
+          <!-- Phase B: ML Modeling, Calibration, Governance & Serving -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <span style="font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em;">
+              Phase B: Model Optimization, Calibration, Conformal Intervals & Serving
+            </span>
+            <span class="v-badge verified" style="font-size: 9px;">LIGHTGBM / FASTAPI</span>
+          </div>
+
+          <div class="dag-flow-row">
+            <div class="dag-node" id="dag-node-6" onclick="selectDagStage(6)">
+              <div class="dag-node-title">6. 6-Point Ablation & Optuna</div>
+              <div class="dag-node-file">04_train_models.py</div>
+            </div>
+            <div class="dag-arrow">→</div>
+            <div class="dag-node" id="dag-node-7" onclick="selectDagStage(7)">
+              <div class="dag-node-title">7. Isotonic Calibration</div>
+              <div class="dag-node-file">Isotonic Regression (ECE: 0.0176)</div>
+            </div>
+            <div class="dag-arrow">→</div>
+            <div class="dag-node" id="dag-node-8" onclick="selectDagStage(8)">
+              <div class="dag-node-title">8. Split Conformal (90%)</div>
+              <div class="dag-node-file">Nonconformity Quantile q</div>
+            </div>
+            <div class="dag-arrow">→</div>
+            <div class="dag-node" id="dag-node-9" onclick="selectDagStage(9)">
+              <div class="dag-node-title">9. Cost Threshold & Staffing</div>
+              <div class="dag-node-file">Loss Curve & FTE Capacity</div>
+            </div>
+            <div class="dag-arrow">→</div>
+            <div class="dag-node" id="dag-node-10" onclick="selectDagStage(10)">
+              <div class="dag-node-title">10. FastAPI & Guarded LLM</div>
+              <div class="dag-node-file">POST /predict (SHAP NLP)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Full-Width Inspector Panel -->
+        <div class="metric-card" id="dag-inspector-panel" style="margin-top: 14px;">
+          <div class="card-header" style="margin-bottom: 8px;">
+            <div>
+              <div style="font-size: 13px; font-weight: 700; font-family: var(--font-mono); color: var(--text-primary);" id="dag-insp-title">1. Raw CSV Ingestion</div>
+              <div style="font-size: 11px; color: var(--accent-blue); font-family: var(--font-mono); margin-top: 2px;" id="dag-insp-file">scripts/01_prepare_sample_data.py</div>
+            </div>
+            <span class="v-badge verified" id="dag-insp-badge">VERIFIED STAGE</span>
+          </div>
+
+          <div class="grid-3" style="gap: 14px; font-size: 12px; color: var(--text-secondary); line-height: 1.5;">
+            <div>
+              <span class="limitation-label">Technical Function & Mechanics:</span>
+              <p id="dag-insp-tech" style="margin-top: 3px;">PySpark distributed CSV reader with dynamic dataset selection. Ingests raw multi-currency logs into immutable DataFrame partitions.</p>
             </div>
 
-            <div style="display: flex; flex-direction: column; gap: 10px; font-size: 12px; color: var(--text-secondary); line-height: 1.5;">
-              <div>
-                <span class="limitation-label">Technical Function & Mechanics:</span>
-                <p id="dag-insp-tech">PySpark distributed CSV reader with dynamic dataset selection. Ingests raw multi-currency logs into immutable DataFrame partitions.</p>
-              </div>
+            <div>
+              <span class="limitation-label">Data Safeguards & Anti-Leakage Guarantees:</span>
+              <p id="dag-insp-safeguards" style="margin-top: 3px;">Preserves raw event immutability. Standardizes timestamps to ISO-8601 strings for deterministic epoch conversion.</p>
+            </div>
 
-              <div>
-                <span class="limitation-label">Data Safeguards & Anti-Leakage Guarantees:</span>
-                <p id="dag-insp-safeguards">Preserves raw event immutability. Standardizes timestamps to ISO-8601 strings for deterministic epoch conversion.</p>
-              </div>
-
-              <div>
-                <span class="limitation-label">Produced Artifacts & Schema Columns:</span>
-                <div id="dag-insp-tags" style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;">
-                  <span class="v-badge verified">Timestamp</span>
-                  <span class="v-badge verified">Account</span>
-                  <span class="v-badge verified">Account.1</span>
-                  <span class="v-badge verified">Amount Paid</span>
-                  <span class="v-badge verified">Payment Currency</span>
-                </div>
+            <div>
+              <span class="limitation-label">Produced Schema Columns & Artifacts:</span>
+              <div id="dag-insp-tags" style="display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px;">
+                <span class="v-badge verified">Timestamp</span>
+                <span class="v-badge verified">Account</span>
+                <span class="v-badge verified">Account.1</span>
+                <span class="v-badge verified">Amount Paid</span>
+                <span class="v-badge verified">Payment Currency</span>
               </div>
             </div>
           </div>
@@ -1645,7 +1646,7 @@
       if (viewKey === "cloud") loadGcpStatus();
     }
 
-    // DAG Stage Details
+    // DAG Stage Details (10 Stages)
     const dagData = {
       1: {
         title: "1. Raw CSV Ingestion",
@@ -1662,53 +1663,60 @@
         tags: ["Schema Enforcement", "FX Rates (USD Base)", "Non-Negative Constraints", "UNIX Epoch Cast"]
       },
       3: {
-        title: "3. Rolling Behavioral Windows + Graph Cycle Joins",
-        file: "src/features.py: compute_account_behavioral_features & tag_graph_cycle_features",
-        tech: "Applies backward-looking window bounds rangeBetween(-86400, 0) for velocity and pass-through ratios. Executes 3-way temporal self-joins (A->B->C->A) to tag is_in_cycle.",
+        title: "3. Rolling Behavioral Windows + Graph Structural Joins",
+        file: "src/features.py: compute_account_behavioral_features",
+        tech: "Applies backward-looking window bounds rangeBetween(-86400, 0) for velocity, mule pass-through ratios, distinct counterparty fan-in/fan-out counts, degree totals, scatter-gather flags, and 3-hop directed cycles.",
         safeguards: "Strict backward-looking range bounds guarantee zero future data leakage. Transactions never aggregate information from future events.",
-        tags: ["rangeBetween(-86400,0)", "Zero Leakage", "Pass-Through Ratio", "is_in_cycle Tagging"]
+        tags: ["rangeBetween(-86400,0)", "Zero Leakage", "fan_in_count", "fan_out_count", "degree_in", "scatter_gather_flag", "is_in_cycle"]
       },
       4: {
         title: "4. Snappy Parquet Feature Store",
         file: "data/processed/features.parquet",
-        tech: "Persists engineered feature store containing 7 features in columnar Snappy-compressed Parquet files, enabling projection pushdown.",
+        tech: "Persists engineered feature store containing 11 features in columnar Snappy-compressed Parquet files, enabling projection pushdown.",
         safeguards: "Atomic directory writing in PySpark prevents partial exports.",
         tags: ["Snappy Parquet", "Columnar Storage", "Atomic Writes", "Projection Pushdown"]
       },
       5: {
-        title: "5. Temporal Chronological Train/Test Split",
-        file: "src/models.py: temporal_train_test_split",
-        tech: "Sorts records deterministically by timestamp and partitions the earliest 80% (N=8,160) into train set and latest 20% (N=2,040) into holdout test set.",
-        safeguards: "Completely eliminates look-ahead bias inherent to random splitting.",
-        tags: ["Chronological 80/20", "Anti-Leakage", "Holdout Test Set"]
+        title: "5. Temporal 3-Way Chronological Split",
+        file: "src/models.py: temporal_train_calib_test_split",
+        tech: "Sorts records deterministically by timestamp and partitions chronologically: 70% Train (N=7,000), 10% Calibration (N=999), and 20% Holdout Test (N=2,001).",
+        safeguards: "Completely eliminates look-ahead bias and provides independent calibration data.",
+        tags: ["70/10/20 Chronological", "Anti-Leakage", "Calibration Set", "Holdout Test Set"]
       },
       6: {
-        title: "6. Baselines, 4-Way Ablation & Optuna Tuning",
+        title: "6. 6-Point Feature Ablation & Optuna Tuning",
         file: "scripts/04_train_models.py: optimize_lightgbm",
-        tech: "Evaluates Dummy, Logistic Regression, 4 ablation models, and conducts 25 Optuna trials over 5-fold expanding-window TimeSeries CV for scale_pos_weight.",
-        safeguards: "Logs all parameters and cross-validation standard deviations (±0.0306).",
-        tags: ["4-Way Ablation", "Optuna (25 Trials)", "TimeSeriesSplit (5-Fold)", "scale_pos_weight"]
+        tech: "Evaluates Dummy, Logistic Regression, 6 systematic ablation steps (amount -> tabular-6 -> +cycle -> +fan-in/out -> +degrees -> +scatter-gather), and conducts 25 Optuna trials over 5-fold expanding TimeSeries CV.",
+        safeguards: "Logs all parameters and cross-validation standard deviations (±0.0394).",
+        tags: ["6-Point Ablation", "Optuna (25 Trials)", "TimeSeriesSplit (5-Fold)", "PR-AUC = 0.3077"]
       },
       7: {
-        title: "7. Business Cost Threshold Optimization",
-        file: "src/models.py: find_optimal_business_threshold",
-        tech: "Minimizes asymmetric financial loss (FP=$50, FN=$500), finding optimal threshold t*=0.12 and computing operational FTE capacity.",
-        safeguards: "Runs cost sensitivity sweeps across ratios 1:5, 1:10, 1:20, and 1:50.",
-        tags: ["Cost Function", "Threshold t*=0.12", "Operational Alert Volume", "Sensitivity Sweep"]
+        title: "7. Isotonic Probability Calibration & Reliability Analysis",
+        file: "src/models.py: fit_isotonic_calibration & compute_calibration_curve",
+        tech: "Fits non-parametric Isotonic Regression on the held-out calibration slice to align tree model scores with empirical observed positive frequencies.",
+        safeguards: "Reduces Expected Calibration Error (ECE) from 0.2874 down to 0.0176 and Brier score from 0.1733 to 0.0770.",
+        tags: ["Isotonic Regression", "ECE = 0.0176", "Brier Score = 0.0770", "Reliability Diagram"]
       },
       8: {
-        title: "8. MLflow Model Governance",
-        file: "mlflow.lightgbm.log_model",
-        tech: "Logs final serialized LightGBM binary, hyperparameters, PR-AUC metrics, and cost statistics into MLflow experiment runs.",
-        safeguards: "Ensures reproducible audit tracking tied to git commit hash.",
-        tags: ["MLflow Tracking", "Model Registry", "Audit Traceability"]
+        title: "8. Split Conformal Prediction (90% Coverage Guarantee)",
+        file: "src/models.py: compute_conformal_quantile & get_conformal_prediction_interval",
+        tech: "Computes nonconformity quantiles (q=0.5625 at 90% coverage) on calibration data, generating honest uncertainty prediction intervals [p_low, p_high].",
+        safeguards: "Guarantees finite-sample coverage distribution-free without asymptotic assumptions.",
+        tags: ["Conformal Prediction", "90% Coverage", "Nonconformity Quantile q=0.5625", "Triage Confidence"]
       },
       9: {
-        title: "9. FastAPI + SHAP NLP Serving",
+        title: "9. Business Cost Threshold & Staffing Capacity",
+        file: "src/models.py: find_optimal_business_threshold",
+        tech: "Minimizes asymmetric financial loss (FP=$50, FN=$500) on calibrated probabilities, finding optimal threshold t*=0.17 and modeling analyst FTE capacity.",
+        safeguards: "Runs cost sensitivity sweeps across ratios 1:5, 1:10, 1:20, and 1:50.",
+        tags: ["Cost Function", "Calibrated t*=0.17", "Alert Rate: 7.15%", "FTE Modeling"]
+      },
+      10: {
+        title: "10. FastAPI + SHAP Explainability & Guarded LLM Serving",
         file: "src/api.py: POST /predict",
-        tech: "FastAPI REST endpoint loading LightGBM model and TreeExplainer SHAP explainer during lifespan startup, generating natural language compliance narratives.",
-        safeguards: "Automated test suite (pytest) in Docker container verified via GitHub Actions CI.",
-        tags: ["FastAPI Microservice", "TreeExplainer SHAP", "Compliance Narratives", "Docker CI"]
+        tech: "FastAPI REST endpoint loading LightGBM model, calibrator, and TreeExplainer SHAP explainer during lifespan startup, generating natural language compliance narratives with strict regex numeric claim validation.",
+        safeguards: "Automated test suite (19 unit tests) in Docker verified via GitHub Actions CI.",
+        tags: ["FastAPI Microservice", "TreeExplainer SHAP", "Guarded LLM Memo", "Regex Validator", "Docker CI"]
       }
     };
 
