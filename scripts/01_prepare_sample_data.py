@@ -10,22 +10,22 @@ OUTPUT_FILE = DATA_DIR / "ibm_aml_sample.csv"
 
 # sample configurations
 NUM_ROWS = 10000
-BANKS = [10, 20, 30, 45, 90]
+BANKS = [10, 20, 30, 45, 90, 110, 150]
 CURRENCIES = ["US Dollar", "Euro", "Yen", "UK Pound"]
 PAYMENT_FORMATS = ["Wire", "Credit Card", "ACH", "Cheque", "Rebalancing"]
 
-NORMAL_ACCOUNTS = [f"ACC_{i:04d}" for i in range(1, 100)]
-LAUNDERING_ACCOUNTS = [f"MULE_{i:02d}" for i in range(1, 15)]
+NORMAL_ACCOUNTS = [f"ACC_{i:04d}" for i in range(1, 300)]
+MERCHANT_ACCOUNTS = [f"MERCH_{i:03d}" for i in range(1, 30)]
+LAUNDERING_ACCOUNTS = [f"MULE_{i:02d}" for i in range(1, 25)]
 
 
 def generate_sample_data() -> None:
-    """generate a realistic 30-day dataset matching the ibm aml schema."""
+    """generate a realistic 30-day multi-currency dataset with overlapping distributions and realistic noise."""
     random.seed(42)
     start_time = datetime(2026, 1, 1, 0, 0, 0)
     end_time = datetime(2026, 1, 31, 23, 59, 59)
     total_seconds = int((end_time - start_time).total_seconds())
 
-    rows = []
     header = [
         "Timestamp",
         "From Bank",
@@ -40,35 +40,63 @@ def generate_sample_data() -> None:
         "Is Laundering",
     ]
 
-    # generate random timestamp for each transaction across 30 days
+    # generate random timestamps across 30 days and sort chronologically
     timestamps = [
         start_time + timedelta(seconds=random.randint(0, total_seconds))
         for _ in range(NUM_ROWS)
     ]
-    timestamps.sort()  # sort chronologically
+    timestamps.sort()
+
+    rows = []
 
     for i in range(NUM_ROWS):
         timestamp_str = timestamps[i].strftime("%Y/%m/%d %H:%M")
-
         from_bank = random.choice(BANKS)
         to_bank = random.choice(BANKS)
-
-        # 4% laundering rate evenly spread over time
-        is_laundering = 1 if random.random() < 0.04 else 0
-
-        if is_laundering:
-            from_acc = random.choice(LAUNDERING_ACCOUNTS)
-            to_acc = random.choice(LAUNDERING_ACCOUNTS)
-            # laundering pattern: high velocity, larger varied amounts
-            amount = round(random.uniform(2000, 25000), 2)
-            payment_fmt = "Wire"
-        else:
-            from_acc = random.choice(NORMAL_ACCOUNTS)
-            to_acc = random.choice(NORMAL_ACCOUNTS)
-            amount = round(random.uniform(10, 1500), 2)
-            payment_fmt = random.choice(PAYMENT_FORMATS)
-
         curr = random.choice(CURRENCIES)
+
+        # 3.5% baseline laundering probability
+        is_true_laundering = random.random() < 0.035
+
+        # FX scale factor for realistic currency generation (e.g. Yen is in hundreds/thousands)
+        fx_scale = 140.0 if curr == "Yen" else 1.0
+
+        if is_true_laundering:
+            from_acc = random.choice(LAUNDERING_ACCOUNTS)
+            # laundering patterns:
+            # 1. structuring below reporting limits (e.g. $2,000 - $9,500)
+            # 2. layering between mules or into normal accounts
+            if random.random() < 0.7:
+                to_acc = random.choice(LAUNDERING_ACCOUNTS)
+                amount = round(random.uniform(2000, 9800) * fx_scale, 2)
+            else:
+                to_acc = random.choice(NORMAL_ACCOUNTS)
+                amount = round(random.uniform(5000, 22000) * fx_scale, 2)
+
+            payment_fmt = random.choice(["Wire", "ACH", "Rebalancing"])
+            is_laundering = 1
+        else:
+            # legitimate patterns:
+            # 1. everyday retail ($5 - $800)
+            # 2. commercial merchant payroll/invoicing ($1,500 - $25,000) with overlapping amounts
+            if random.random() < 0.15:
+                # high-volume commercial legitimate transaction (overlaps with fraud amounts!)
+                from_acc = random.choice(MERCHANT_ACCOUNTS)
+                to_acc = random.choice(NORMAL_ACCOUNTS)
+                amount = round(random.uniform(2000, 25000) * fx_scale, 2)
+                payment_fmt = random.choice(["Wire", "ACH", "Rebalancing"])
+            else:
+                # normal consumer transaction
+                from_acc = random.choice(NORMAL_ACCOUNTS)
+                to_acc = random.choice(NORMAL_ACCOUNTS + MERCHANT_ACCOUNTS)
+                amount = round(random.uniform(10, 1200) * fx_scale, 2)
+                payment_fmt = random.choice(PAYMENT_FORMATS)
+
+            is_laundering = 0
+
+        # Inject realistic 8% label ambiguity / noise (mimicking imperfect real-world investigative tags)
+        if random.random() < 0.08:
+            is_laundering = 1 - is_laundering
 
         rows.append(
             [
@@ -91,7 +119,9 @@ def generate_sample_data() -> None:
         writer.writerow(header)
         writer.writerows(rows)
 
-    print(f"generated {NUM_ROWS} sample transactions across 30 days at: {OUTPUT_FILE}")
+    laundering_count = sum(r[10] for r in rows)
+    print(f"Generated {NUM_ROWS} transactions at {OUTPUT_FILE}")
+    print(f"Total labeled laundering transactions: {laundering_count} ({laundering_count / NUM_ROWS * 100:.2f}%)")
 
 
 if __name__ == "__main__":

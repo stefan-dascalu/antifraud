@@ -28,17 +28,38 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 model = None
 explainer = None
+optimal_threshold = 0.16
+
+FX_RATES: Dict[str, float] = {
+    "US Dollar": 1.0,
+    "USD": 1.0,
+    "Euro": 1.08,
+    "EUR": 1.08,
+    "UK Pound": 1.28,
+    "GBP": 1.28,
+    "Yen": 0.0067,
+    "JPY": 0.0067,
+}
 
 
 def load_ml_model() -> bool:
     """attempt to load model and explainer if available."""
-    global model, explainer
+    global model, explainer, optimal_threshold
     if MODEL_PATH.exists():
         try:
             with open(MODEL_PATH, "rb") as f:
                 model = pickle.load(f)
             explainer = shap.TreeExplainer(model)
             print("[INFO] LightGBM model and SHAP explainer loaded successfully.")
+
+            if SYNTHETIC_EVAL_PATH.exists():
+                try:
+                    with open(SYNTHETIC_EVAL_PATH, "r") as f:
+                        eval_data = json.load(f)
+                        optimal_threshold = float(eval_data.get("final_model", {}).get("optimal_threshold", 0.16))
+                except Exception:
+                    optimal_threshold = 0.16
+
             return True
         except Exception as e:
             print(f"[WARN] Error loading model: {e}")
@@ -68,11 +89,13 @@ class TransactionPayload(BaseModel):
     """schema representing input transaction features."""
 
     amount_paid: float = Field(..., json_schema_extra={"example": 1500.0}, description="transaction amount paid")
+    currency: str = Field(default="US Dollar", json_schema_extra={"example": "US Dollar"}, description="transaction currency")
     sender_tx_count_1h: int = Field(..., json_schema_extra={"example": 5}, description="sender tx count in last 1h")
     sender_tx_count_24h: int = Field(..., json_schema_extra={"example": 18}, description="sender tx count in last 24h")
     sender_amount_sum_24h: float = Field(..., json_schema_extra={"example": 12000.0}, description="sender total amount sent in 24h")
     receiver_amount_sum_24h: float = Field(..., json_schema_extra={"example": 11800.0}, description="receiver total amount received in 24h")
     in_out_ratio_24h: float = Field(..., json_schema_extra={"example": 0.98}, description="ratio of total received to sent")
+    is_in_cycle: int = Field(default=0, json_schema_extra={"example": 0}, description="binary flag if transaction participates in 3-hop graph cycle")
 
 
 class PredictionResponse(BaseModel):
@@ -81,6 +104,7 @@ class PredictionResponse(BaseModel):
     fraud_score: float
     is_flagged: bool
     status: str
+    decision_threshold: float
     shap_explanations: Dict[str, float]
     narrative_explanation: str
 
@@ -98,9 +122,13 @@ def generate_narrative_explanation(
     sorted_features = sorted(shap_dict.items(), key=lambda x: x[1], reverse=True)
     top_driver, _ = sorted_features[0]
 
+    amount_usd = payload.amount_paid * FX_RATES.get(payload.currency, 1.0)
+
     feature_descriptions = {
-        "amount_paid": f"a high transaction amount of ${payload.amount_paid:,.2f}",
-        "sender_tx_count_1h": f"an elevated 1-hour transaction velocity ({payload.sender_tx_count_1h} transfers)",
+        "amount_paid_usd": f"a high normalized transaction amount of ${amount_usd:,.2f} ({payload.currency})",
+        "amount_paid": f"a transaction amount of ${payload.amount_paid:,.2f}",
+        "is_in_cycle": "participation in a 3-hop circular layering fund scheme (A -> B -> C -> A)",
+        "sender_tx_count_1h": f"an elevated 1-hour micro-velocity burst ({payload.sender_tx_count_1h} transfers)",
         "sender_tx_count_24h": f"an intense 24-hour transaction velocity ({payload.sender_tx_count_24h} transfers)",
         "sender_amount_sum_24h": f"a large cumulative 24-hour outbound volume of ${payload.sender_amount_sum_24h:,.2f}",
         "receiver_amount_sum_24h": f"a large cumulative 24-hour inbound volume of ${payload.receiver_amount_sum_24h:,.2f}",
@@ -111,8 +139,8 @@ def generate_narrative_explanation(
 
     if is_flagged:
         return (
-            f"ALERT: Transaction flagged with fraud risk score of {fraud_score:.2%}. "
-            f"Primary risk driver is {primary_reason}, indicating potential layering or mule account activity."
+            f"ALERT: Transaction flagged with fraud risk score of {fraud_score:.2%} (Decision Threshold: {optimal_threshold:.2f}). "
+            f"Primary risk driver is {primary_reason}, indicating potential money laundering or mule account structuring."
         )
     else:
         return (
@@ -130,28 +158,45 @@ def health_check() -> Dict[str, str]:
 @app.post("/predict", response_model=PredictionResponse)
 def predict_fraud(payload: TransactionPayload) -> PredictionResponse:
     """score a transaction for laundering risk and generate shap feature contributions."""
-    global model, explainer
+    global model, explainer, optimal_threshold
     if model is None or explainer is None:
         if not load_ml_model():
             raise HTTPException(status_code=503, detail="Trained model is not loaded on disk. Run scripts/04_train_models.py first.")
 
-    feature_cols = [
-        "amount_paid",
+    # determine expected feature columns from trained model
+    expected_cols = getattr(model, "feature_name_", [
+        "amount_paid_usd",
         "sender_tx_count_1h",
         "sender_tx_count_24h",
         "sender_amount_sum_24h",
         "receiver_amount_sum_24h",
         "in_out_ratio_24h",
-    ]
+        "is_in_cycle",
+    ])
 
-    input_df = pd.DataFrame([[
-        payload.amount_paid,
-        payload.sender_tx_count_1h,
-        payload.sender_tx_count_24h,
-        payload.sender_amount_sum_24h,
-        payload.receiver_amount_sum_24h,
-        payload.in_out_ratio_24h,
-    ]], columns=feature_cols)
+    fx_rate = FX_RATES.get(payload.currency, 1.0)
+    amount_usd = round(payload.amount_paid * fx_rate, 2)
+
+    row_data = {}
+    for col in expected_cols:
+        if col in ["amount_paid_usd", "amount_paid"]:
+            row_data[col] = amount_usd if col == "amount_paid_usd" else payload.amount_paid
+        elif col == "sender_tx_count_1h":
+            row_data[col] = payload.sender_tx_count_1h
+        elif col == "sender_tx_count_24h":
+            row_data[col] = payload.sender_tx_count_24h
+        elif col == "sender_amount_sum_24h":
+            row_data[col] = payload.sender_amount_sum_24h
+        elif col == "receiver_amount_sum_24h":
+            row_data[col] = payload.receiver_amount_sum_24h
+        elif col == "in_out_ratio_24h":
+            row_data[col] = payload.in_out_ratio_24h
+        elif col == "is_in_cycle":
+            row_data[col] = payload.is_in_cycle
+        else:
+            row_data[col] = 0.0
+
+    input_df = pd.DataFrame([row_data], columns=expected_cols)
 
     fraud_score = float(model.predict_proba(input_df)[0, 1])
 
@@ -162,10 +207,10 @@ def predict_fraud(payload: TransactionPayload) -> PredictionResponse:
         shap_array = shap_vals[0]
 
     shap_dict = {
-        col: round(float(val), 4) for col, val in zip(feature_cols, shap_array)
+        col: round(float(val), 4) for col, val in zip(expected_cols, shap_array)
     }
 
-    is_flagged = fraud_score >= 0.5
+    is_flagged = bool(fraud_score >= optimal_threshold)
     status = "ALERT" if is_flagged else "APPROVED"
 
     narrative = generate_narrative_explanation(fraud_score, is_flagged, shap_dict, payload)
@@ -174,6 +219,7 @@ def predict_fraud(payload: TransactionPayload) -> PredictionResponse:
         fraud_score=round(fraud_score, 4),
         is_flagged=is_flagged,
         status=status,
+        decision_threshold=round(optimal_threshold, 2),
         shap_explanations=shap_dict,
         narrative_explanation=narrative,
     )

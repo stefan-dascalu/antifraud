@@ -733,7 +733,7 @@
         <div class="grid-3" style="margin-bottom: 20px;">
           <div class="metric-card">
             <div class="metric-label">Stage 01: Data Prep</div>
-            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Generate 30-day 10,000 transaction sample adhering to IBM AML benchmark schema.</p>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Generate 30-day 10,000 multi-currency transactions with realistic statistical noise.</p>
             <button class="btn btn-primary" onclick="triggerScript('01_prepare_sample_data.py', this)">Run 01_prepare_sample_data.py</button>
           </div>
 
@@ -745,13 +745,13 @@
 
           <div class="metric-card">
             <div class="metric-label">Stage 03: Feature Store</div>
-            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Compute rolling 1h/24h window behavioral features to Snappy Parquet.</p>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Compute FX-normalized rolling features and 3-hop graph cycle tagging.</p>
             <button class="btn btn-primary" onclick="triggerScript('03_build_features.py', this)">Run 03_build_features.py</button>
           </div>
 
           <div class="metric-card">
             <div class="metric-label">Stage 04: Model Training</div>
-            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Optuna tuning, TimeSeries CV, KS drift check & threshold cost optimization.</p>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">4-way ablation, Optuna HPO, TimeSeries CV, Bonferroni drift, & cost threshold.</p>
             <button class="btn btn-primary" onclick="triggerScript('04_train_models.py', this)">Run 04_train_models.py</button>
           </div>
 
@@ -825,7 +825,7 @@
             <div class="flow-node selected" id="node-1" onclick="selectStage(1)">
               <div>
                 <div class="flow-node-title">1. Raw CSV Ingestion</div>
-                <div class="flow-node-meta">data/raw/HI-Small_Trans.csv (IBM AML) or sample</div>
+                <div class="flow-node-meta">HI-Small_Trans.csv (AMLworld) or sample</div>
               </div>
               <span class="status-badge" style="font-size: 10px;">SOURCE</span>
             </div>
@@ -835,10 +835,10 @@
             <!-- Node 2 -->
             <div class="flow-node" id="node-2" onclick="selectStage(2)">
               <div>
-                <div class="flow-node-title">2. PySpark Validation & Cleaning</div>
-                <div class="flow-node-meta">src/features.py (validate_raw_transactions)</div>
+                <div class="flow-node-title">2. Validation & FX Normalization</div>
+                <div class="flow-node-meta">src/features.py (clean_raw_transactions + FX)</div>
               </div>
-              <span class="status-badge" style="font-size: 10px;">VALIDATION</span>
+              <span class="status-badge" style="font-size: 10px;">FX & VALIDATION</span>
             </div>
 
             <div class="flow-connector">│<br>▼</div>
@@ -846,8 +846,8 @@
             <!-- Node 3 -->
             <div class="flow-node" id="node-3" onclick="selectStage(3)">
               <div>
-                <div class="flow-node-title">3. Window & Graph Joins</div>
-                <div class="flow-node-meta">Window.rangeBetween(-86400, 0) & 3-hop Joins</div>
+                <div class="flow-node-title">3. Window & Graph Cycle Joins</div>
+                <div class="flow-node-meta">rangeBetween(-86400,0) & is_in_cycle Tagging</div>
               </div>
               <span class="status-badge" style="font-size: 10px;">FEATURES</span>
             </div>
@@ -879,8 +879,8 @@
             <!-- Node 6 -->
             <div class="flow-node" id="node-6" onclick="selectStage(6)">
               <div>
-                <div class="flow-node-title">6. LightGBM + Optuna + MLflow</div>
-                <div class="flow-node-meta">scripts/04_train_models.py (Threshold Tuning)</div>
+                <div class="flow-node-title">6. Ablation, Optuna & LightGBM</div>
+                <div class="flow-node-meta">scripts/04_train_models.py (4-Way Ablation)</div>
               </div>
               <span class="status-badge" style="font-size: 10px;">MODELING</span>
             </div>
@@ -891,7 +891,7 @@
             <div class="flow-node" id="node-7" onclick="selectStage(7)">
               <div>
                 <div class="flow-node-title">7. FastAPI + SHAP NLP Serving</div>
-                <div class="flow-node-meta">src/api.py (Docker + GitHub Actions CI)</div>
+                <div class="flow-node-meta">src/api.py (Docker + Cost Threshold Serving)</div>
               </div>
               <span class="status-badge online" style="font-size: 10px;">SERVING</span>
             </div>
@@ -910,14 +910,14 @@
             <div class="inspector-section">
               <div class="inspector-section-label">Concept & Business Context</div>
               <div class="inspector-section-content" id="insp-concept">
-                Financial crime surveillance begins with ingesting massive multi-bank transaction logs. Standard banking feeds contain millions of legitimate payment streams mixed with subtle money laundering patterns. The system supports both development data and the official multi-million row IBM AML benchmark dataset.
+                Financial crime surveillance begins with ingesting multi-bank payment logs. Raw transactions arrive as chronological event rows containing timestamps, sender/receiver bank IDs, accounts, currencies, and amounts paid/received.
               </div>
             </div>
 
             <div class="inspector-section">
               <div class="inspector-section-label">Technical Mechanics & Implementation</div>
               <div class="inspector-section-content" id="insp-tech">
-                PySpark executes lazy distributed ingestion using <code>spark.read.option("header", "true").option("inferSchema", "true").csv(...)</code>. Includes dynamic dataset routing that detects if the full benchmark <code>HI-Small_Trans.csv</code> exists; otherwise gracefully falls back to the synthetic development dataset.
+                PySpark executes lazy distributed ingestion via <code>spark.read.option("header", "true").csv(...)</code>. Dynamically routes to the full IBM AMLworld benchmark <code>HI-Small_Trans.csv</code> if present; otherwise ingests the local multi-currency synthetic sample.
               </div>
             </div>
 
@@ -952,76 +952,42 @@
           <div class="decision-card">
             <div class="decision-title">Why Temporal Split (Not Random)?</div>
             <div class="decision-why">
-              In anti-money laundering, fraud patterns and financial behaviors evolve continuously across time. If you use standard random train/test splitting, transactions from tomorrow end up in the training set to help predict transactions from yesterday. This creates severe look-ahead bias and inflated metrics that collapse in production. Enforcing a strict chronological 80/20 cutoff mirrors real-world deployment where models can only learn from past data to classify upcoming transactions.
+              In anti-money laundering, fraud patterns evolve continuously across time. Standard random train/test splitting introduces look-ahead bias by training on future transactions to classify past events. A strict chronological 80/20 cutoff mirrors real-world deployment where models only learn from historical data.
             </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title">Why LightGBM (Not Deep Learning)?</div>
+            <div class="decision-title">Why FX Currency Normalization to USD?</div>
             <div class="decision-why">
-              Tabular financial datasets feature mixed continuous amounts, discrete categorical IDs, and extreme class imbalance (~0.1% positive fraud rate). While deep neural networks require heavy feature scaling, discrete embedding architectures, and extensive hyperparameter tuning, LightGBM builds gradient-boosted decision trees using histogram binning and leaf-wise tree growth. It natively handles class imbalance via <code>scale_pos_weight</code>, trains in seconds, and integrates directly with TreeExplainer SHAP for exact path attribution.
+              Multi-bank transaction streams contain heterogeneous currencies (USD, EUR, GBP, JPY). Summing raw transfer numbers without exchange rate conversion creates corrupt aggregates (e.g. 10,000 Yen $\approx$ $67 USD treated as $10,000 USD). Normalizing amounts to USD base values ensures mathematically valid aggregations.
             </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title">Why Parquet Format (Not CSV)?</div>
+            <div class="decision-title">Why Integrated Graph Cycle Feature (is_in_cycle)?</div>
             <div class="decision-why">
-              CSV stores data row-by-row as uncompressed text, forcing the storage engine to parse every single column on disk even if a query only needs transaction counts. Parquet organizes data columnarly with Snappy block compression and embedded min/max column statistics. This enables column projection pushdown (reading only required feature columns instead of parsing entire lines) and predicate pushdown (skipping entire row groups that fall outside a timestamp filter), reducing I/O and memory overhead by up to 80%.
+              Circular funds layering ($A \rightarrow B \rightarrow C \rightarrow A$) within 24 hours is a primary typology of money laundering. Tagging transactions with <code>is_in_cycle</code> feeds the classifier with structural network topology directly alongside behavioral velocity features, substantiated by ablation studies.
             </div>
           </div>
 
           <div class="decision-card">
             <div class="decision-title">Why spark.sql.shuffle.partitions = 4 Locally?</div>
             <div class="decision-why">
-              Apache Spark defaults to 200 shuffle partitions, designed for large multi-node cloud clusters. When executing rolling window functions and self-joins on a local 4-core machine, 200 partitions spawn 200 separate JVM tasks per stage. Most of these tasks process near-empty partitions, creating excessive thread scheduling overhead, context switching, and disk spill. Tuning shuffle partitions to 4 matches the physical CPU cores, keeping all cores saturated with zero idle task overhead.
-            </div>
-          </div>
-
-          <div class="decision-card">
-            <div class="decision-title">Why PySpark (Not Pandas)?</div>
-            <div class="decision-why">
-              Pandas is fundamentally single-threaded and requires entire datasets to fit in RAM. When computing rolling 24-hour aggregations and multi-way self-joins across millions of financial records (e.g., 5M+ rows in IBM AML), Pandas triggers Out-Of-Memory (OOM) fatal crashes. PySpark compiles transformations into directed acyclic graphs (DAGs), executes memory-efficient distributed window operators, and can scale seamlessly from a local developer laptop to a cloud-managed Dataproc cluster.
+              PySpark defaults to 200 shuffle partitions, designed for large multi-node clusters. On a local 4-core machine, 200 partitions spawn excessive empty JVM tasks, causing thread scheduling overhead and context switching. Tuning to 4 matches physical CPU cores with zero idle task overhead.
             </div>
           </div>
 
           <div class="decision-card">
             <div class="decision-title">Why Business Cost-Optimized Threshold (Not 0.5 Default)?</div>
             <div class="decision-why">
-              The conventional 0.50 probability threshold assumes False Positives and False Negatives carry equal consequences. In AML operations, costs are highly asymmetric: an unflagged money laundering scheme (False Negative) can result in hundreds of thousands of dollars in lost funds and severe regulatory penalties (modeled at $500/case), while an unnecessary manual compliance investigation (False Positive) costs ~$50 in analyst review time. By sweeping candidate thresholds against the total business cost curve, the model selects the operating point that minimizes aggregate financial loss.
-            </div>
-          </div>
-
-          <div class="decision-card" style="grid-column: span 2;">
-            <div class="decision-title">Why Spark Self-Joins for Cycle Detection (Not External Graph Database)?</div>
-            <div class="decision-why">
-              Money launderers frequently execute circular layering schemes where funds hop through intermediary accounts before returning to the originator ($A \rightarrow B \rightarrow C \rightarrow A$) within a 24-hour window to obscure fund provenance. While large-scale graph analysis often relies on dedicated graph engines (Neo4j, GraphFrames), detecting localized 3-hop bounded cycles can be performed directly within the core PySpark SQL engine via indexed self-joins. This provides an immediate structural risk feature without introducing additional operational infrastructure, cross-database network latency, or cluster dependencies.
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <span class="card-title">3. Known Limitations & Deliberately Skipped Extensions</span>
-          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Strictly Extracted from README.md Section 8</span>
-        </div>
-
-        <div style="display: flex; flex-direction: column; gap: 14px; font-size: 13px; color: var(--text-secondary);">
-          <div class="decision-card">
-            <div class="decision-title" style="color: var(--status-warning);">Synthetic vs Real Dataset Performance Discrepancy</div>
-            <div class="decision-why">
-              Synthetic data generated with deterministic rules exhibits distinct transaction velocity patterns, yielding near-perfect separability (PR-AUC ~1.0). On actual noisy financial transaction data (<code>HI-Small_Trans.csv</code>), PR-AUC drops to realistic levels (~0.5840) due to complex real-world behavioral noise, mixed legitimate merchant bursts, and overlapping feature distributions between sophisticated mules and high-volume commercial accounts.
+              The default 0.50 cutoff assumes symmetric error costs. In AML surveillance, missing a laundering scheme (False Negative) costs ~$500 in direct loss and fines, while manual investigation of a False Positive costs ~$50. Sweeping thresholds against the cost curve selects the operating point minimizing net financial loss.
             </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title" style="color: var(--text-primary);">Deliberately Skipped Extensions</div>
+            <div class="decision-title">Why Multiple-Testing Correction on Drift (Bonferroni & FDR)?</div>
             <div class="decision-why">
-              <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px; margin-top: 6px;">
-                <li><strong>Permutation Importance:</strong> Omitted in favor of TreeExplainer SHAP because TreeExplainer provides mathematically exact path attributions computed in polynomial time directly from tree margins, whereas permutation importance requires expensive repeated shuffling iterations.</li>
-                <li><strong>Probability Calibration:</strong> Raw LightGBM margin outputs were used directly; isotonic regression calibration was deferred to avoid overfitting probability curves on small temporal validation slices.</li>
-                <li><strong>Model Ensembling:</strong> Omitted to maintain low inference latency for FastAPI container serving and avoid combining multiple tree architectures that complicate single-pass SHAP attribution.</li>
-              </ul>
+              Testing multiple continuous feature distributions with standard Kolmogorov-Smirnov tests at $\alpha=0.05$ produces an inflated family-wise error rate (~26% across 6+ features). Applying Bonferroni and Benjamini-Hochberg FDR adjustments prevents false-positive drift alarms on stable features.
             </div>
           </div>
         </div>
@@ -1049,14 +1015,14 @@
           <div class="metric-card">
             <div class="metric-label">1. Storage & APIs</div>
             <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.5;">
-              Enables Storage, Dataproc, and Compute APIs. Provisions bucket <code>gs://antifraud-data-antifraud-demo-123/</code> in <code>us-east1</code>.
+              Enables Storage, Dataproc, and Compute APIs. Provisions bucket <code>gs://antifraud-data-.../</code> in <code>us-east1</code>.
             </div>
           </div>
 
           <div class="metric-card">
             <div class="metric-label">2. Dependency Packaging</div>
             <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.5;">
-              Packages <code>src/</code> into <code>src.zip</code> and passes <code>--py-files=gs://.../src.zip</code> to prevent driver <code>ModuleNotFoundError</code>.
+              Packages <code>src/</code> into <code>src.zip</code> and passes <code>--py-files=gs://.../src.zip</code> to eliminate driver <code>ModuleNotFoundError</code>.
             </div>
           </div>
 
@@ -1087,9 +1053,20 @@
           </div>
 
           <form id="predict-form" onsubmit="submitPrediction(event)">
-            <div class="form-group">
-              <label>Amount Paid ($)</label>
-              <input type="number" step="0.01" id="input_amount_paid" required value="1500.00">
+            <div class="grid-2">
+              <div class="form-group">
+                <label>Amount Paid</label>
+                <input type="number" step="0.01" id="input_amount_paid" required value="1500.00">
+              </div>
+              <div class="form-group">
+                <label>Currency</label>
+                <select id="input_currency">
+                  <option value="US Dollar" selected>US Dollar</option>
+                  <option value="Euro">Euro</option>
+                  <option value="UK Pound">UK Pound</option>
+                  <option value="Yen">Yen</option>
+                </select>
+              </div>
             </div>
 
             <div class="grid-2">
@@ -1114,9 +1091,18 @@
               </div>
             </div>
 
-            <div class="form-group">
-              <label>In/Out Ratio (24h)</label>
-              <input type="number" step="0.0001" id="input_in_out_ratio_24h" required value="0.9833">
+            <div class="grid-2">
+              <div class="form-group">
+                <label>In/Out Ratio (24h)</label>
+                <input type="number" step="0.0001" id="input_in_out_ratio_24h" required value="0.9833">
+              </div>
+              <div class="form-group">
+                <label>In 3-Hop Graph Cycle?</label>
+                <select id="input_is_in_cycle">
+                  <option value="0" selected>No (0)</option>
+                  <option value="1">Yes - In Cycle (1)</option>
+                </select>
+              </div>
             </div>
 
             <button type="submit" class="btn btn-primary" id="predict-submit-btn" style="width: 100%; margin-top: 8px;">Submit /predict Request</button>
@@ -1185,68 +1171,68 @@
       if (viewKey === "gcp") loadGcpStatus();
     }
 
-    // Comprehensive Architecture Stages Data (Combined Intuitive + Advanced Technical)
+    // Comprehensive Architecture Stages Data
     const stageDetails = {
       1: {
         title: "1. Raw CSV Ingestion",
-        path: "data/raw/HI-Small_Trans.csv (IBM AML) or ibm_aml_sample.csv",
+        path: "data/raw/HI-Small_Trans.csv (AMLworld) or ibm_aml_sample.csv",
         badge: "STAGE 1 / 7",
         concept: "Financial surveillance systems must continuously ingest multi-bank payment logs. Raw transactions arrive as unstructured chronological event rows where each transfer contains timestamp, sender/receiver bank IDs, accounts, currencies, and amounts paid/received.",
-        tech: "PySpark executes distributed lazy ingestion via <code>spark.read.option('header', 'true').option('inferSchema', 'true').csv(...)</code>. Includes dynamic dataset routing: checks if the 5M+ row IBM AML benchmark <code>HI-Small_Trans.csv</code> exists; otherwise seamlessly ingests the local 10k development dataset.",
+        tech: "PySpark executes distributed lazy ingestion via <code>spark.read.option('header', 'true').csv(...)</code>. Includes dynamic dataset routing: checks if the IBM AMLworld benchmark <code>HI-Small_Trans.csv</code> exists; otherwise seamlessly ingests the local multi-currency development dataset.",
         safeguards: "Treats raw data as strictly immutable. Preserves original ISO timestamps for reproducible downstream epoch conversions and ensures partition parallelism across worker threads.",
-        tags: ["Raw CSV Data", "IBM AML Benchmark", "Dynamic Dataset Routing", "Immutable Storage"]
+        tags: ["Raw CSV Data", "IBM AMLworld Benchmark", "Dynamic Dataset Routing", "Immutable Storage"]
       },
       2: {
-        title: "2. PySpark Data Validation & Schema Cleaning",
+        title: "2. Validation & FX Currency Normalization",
         path: "src/features.py (validate_raw_transactions & clean_raw_transactions)",
         badge: "STAGE 2 / 7",
-        concept: "Garbage data produces corrupt fraud signals. Before computing rolling mathematical features, raw records undergo schema integrity checks and constraint validation to prevent malformed transactions from entering the feature store.",
-        tech: "<code>validate_raw_transactions</code> enforces mandatory schema columns (<code>Timestamp</code>, <code>Account</code>, <code>Account.1</code>, <code>Amount Paid</code>, <code>Amount Received</code>). Throws <code>ValueError</code> on negative transfer amounts and rejects null keys. Escapes dot notation columns (e.g. <code>`Account.1`</code>) to prevent PySpark struct resolution errors.",
-        safeguards: "Standardizes column headers to snake_case. Converts ISO timestamp strings into UNIX epoch seconds (<code>timestamp_unix</code>) using <code>to_timestamp</code> and <code>unix_timestamp</code> for deterministic range window joins.",
-        tags: ["Schema Enforcement", "Non-Negative Constraints", "Null Key Filtering", "UNIX Epoch Conversion"]
+        concept: "Multi-currency financial streams contain disparate exchange rates (USD, EUR, GBP, JPY). Summing amounts without FX normalization corrupts behavioral aggregations. This stage enforces schema validation and converts all transfer amounts to USD base values.",
+        tech: "Enforces mandatory schema columns, non-negative amounts, and non-null account keys. Applies Spark map expression mapping currencies to USD base rates, generating <code>amount_paid_usd</code> and <code>amount_received_usd</code>.",
+        safeguards: "Standardizes column headers to snake_case. Converts ISO timestamp strings into UNIX epoch seconds (<code>timestamp_unix</code>) for deterministic range window joins.",
+        tags: ["Schema Enforcement", "FX Normalization (USD)", "Non-Negative Constraints", "UNIX Epoch Conversion"]
       },
       3: {
-        title: "3. PySpark Window & Graph Joins",
-        path: "src/features.py (compute_rolling_features) & scripts/05_detect_cycles.py",
+        title: "3. PySpark Window & Graph Cycle Joins",
+        path: "src/features.py (compute_rolling_features & tag_graph_cycle_features)",
         badge: "STAGE 3 / 7",
-        concept: "Isolated transactions cannot reveal mule accounts or structuring. This stage constructs account-level behavioral profiles: transaction velocity (transfers in last 1h and 24h), cumulative outbound/inbound sums, and pass-through ratios (mules receive funds and immediately forward them).",
-        tech: "Applies PySpark Window specifications: <code>Window.partitionBy('sender_account').orderBy('timestamp_unix').rangeBetween(-86400, 0)</code>. Calculates <code>in_out_ratio_24h = receiver_amount_sum_24h / max(sender_amount_sum_24h, 0.01)</code>. Executes 3-way temporal self-joins to detect short-hop layering cycles ($A \\rightarrow B \\rightarrow C \\rightarrow A$) within a 24-hour limit.",
-        safeguards: "Strict backward-looking range bounds <code>rangeBetween(-86400, 0)</code> guarantee zero future data leakage. Transactions never aggregate information from future events.",
-        tags: ["Rolling Window Functions", "Zero Leakage Guarantee", "Pass-Through In/Out Ratio", "3-Hop Cycle Joins"]
+        concept: "Constructs behavioral velocity profiles and detects circular layering schemes ($A \\rightarrow B \\rightarrow C \\rightarrow A$) within a 24-hour limit. Integrates graph cycle participation directly as the 7th model feature (<code>is_in_cycle</code>).",
+        tech: "Applies backward-looking window aggregations: <code>rangeBetween(-86400, 0)</code> over <code>timestamp_unix</code>. Executes 3-way temporal self-joins to tag exact transaction edges participating in cycles with <code>is_in_cycle = 1</code>.",
+        safeguards: "Strict backward-looking range bounds guarantee zero future data leakage. Transactions never aggregate information from future events.",
+        tags: ["Rolling Window Functions", "Zero Leakage (rangeBetween)", "Pass-Through In/Out Ratio", "Graph Cycle Feature (is_in_cycle)"]
       },
       4: {
         title: "4. Columnar Parquet Feature Store",
         path: "data/processed/features.parquet (or gs://.../processed/features.parquet/)",
         badge: "STAGE 4 / 7",
-        concept: "Downstream model training and hyperparameter search require rapid, selective feature access without reloading raw CSVs. The engineered feature store is persisted in an optimized columnar format.",
-        tech: "Persists DataFrames using Snappy block compression to <code>features.parquet</code> locally or directly to Google Cloud Storage (<code>gs://antifraud-data-.../processed/features.parquet/</code>). Parquet groups data by column rather than row, enabling columnar projection pushdown and predicate filtering.",
-        safeguards: "Atomic directory writing in PySpark prevents partial or corrupted exports. Snappy compression reduces disk footprint by up to 80% while retaining ultra-fast decompression throughput.",
+        concept: "Persists engineered feature store containing behavioral aggregations and graph cycle tags in an optimized columnar format.",
+        tech: "Persists DataFrames using Snappy block compression to <code>features.parquet</code> locally or directly to Google Cloud Storage (<code>gs://.../processed/features.parquet/</code>). Parquet enables columnar projection pushdown and predicate filtering.",
+        safeguards: "Atomic directory writing in PySpark prevents partial or corrupted exports. Snappy compression reduces disk footprint by up to 80%.",
         tags: ["Snappy Parquet", "GCS Bucket Store", "Column Projection Pushdown", "Atomic Writes"]
       },
       5: {
         title: "5. Temporal Train/Test Split (80/20 Cutoff)",
         path: "src/models.py (temporal_train_test_split)",
         badge: "STAGE 5 / 7",
-        concept: "Standard machine learning splitters randomly shuffle data, which is fatally flawed for time-series fraud detection. Random splitting lets models cheat by learning future fraud trends to predict past transactions. We enforce a strict chronological cutoff.",
+        concept: "Standard random splitting lets models cheat by learning future fraud trends to predict past events. We enforce a strict chronological cutoff.",
         tech: "Sorts records deterministically by timestamp and partitions the earliest 80% into the training set and the latest 20% into the holdout testing set. Prepares feature matrices $X_{train}, y_{train}, X_{test}, y_{test}$ for temporal validation.",
-        safeguards: "Completely eliminates look-ahead bias and temporal leakage. Preserves real production conditions where the fraud engine only evaluates incoming events using past historical training data.",
+        safeguards: "Completely eliminates look-ahead bias and temporal leakage. Preserves real production conditions where the fraud engine only evaluates incoming events using historical training data.",
         tags: ["Chronological 80/20 Cutoff", "Anti-Leakage Architecture", "Time-Series Preparation"]
       },
       6: {
-        title: "6. LightGBM + Optuna Tuning + MLflow",
+        title: "6. Ablation Study, Optuna & LightGBM",
         path: "scripts/04_train_models.py (optimize_lightgbm & evaluate_model_performance)",
         badge: "STAGE 6 / 7",
-        concept: "We compare baseline models against an advanced gradient-boosted tree classifier tuned for severe class imbalance. We verify that the model relies on true behavioral velocity signals (not just transaction amounts) and optimize decision thresholds for minimal financial loss.",
-        tech: "Establishes Dummy and Logistic Regression baselines. Performs Optuna Bayesian optimization over 5-fold TimeSeriesSplit CV for LightGBM hyperparameters (<code>num_leaves</code>, <code>learning_rate</code>, <code>scale_pos_weight</code>). Executes a sanity check training without <code>amount_paid</code> and conducts Kolmogorov-Smirnov drift tests. Optimizes decision threshold on asymmetric financial cost: $\\text{Cost} = (\\text{FP} \\times \\$50) + (\\text{FN} \\times \\$500)$.",
-        safeguards: "Logs all parameters, PR-AUC / ROC-AUC metrics, and serialized artifacts to MLflow for experiment reproducibility and governance.",
-        tags: ["LightGBM GBDT", "Optuna Tuning", "TimeSeriesSplit (5-Fold)", "KS Concept Drift", "Cost Threshold Optimization", "MLflow Logging"]
+        concept: "Executes 4-way ablation studies (Single Amount vs Tabular 6 vs Tabular+Graph vs No-Amount), tunes hyperparameters with Optuna over 5-fold TimeSeries CV, and performs multiple-testing corrected KS drift analysis.",
+        tech: "Evaluates PR-AUC on 25 Optuna trials. Quantifies the incremental predictive lift of <code>is_in_cycle</code>. Optimizes decision threshold on asymmetric financial cost: $\\text{Cost} = (\\text{FP} \\times \\$50) + (\\text{FN} \\times \\$500)$ with operational analyst FTE estimates.",
+        safeguards: "Applies Bonferroni and Benjamini-Hochberg FDR adjustments to Kolmogorov-Smirnov drift tests. Logs all parameters, metrics, and models to MLflow.",
+        tags: ["4-Way Ablation Study", "Optuna Tuning (25 Trials)", "TimeSeriesSplit (5-Fold)", "Bonferroni Drift Test", "Operational Alert Metrics", "MLflow Logging"]
       },
       7: {
         title: "7. FastAPI + SHAP NLP Serving & Docker",
         path: "src/api.py (FastAPI microservice, TreeExplainer, narrative generation)",
         badge: "STAGE 7 / 7",
-        concept: "AML compliance officers need real-time scoring and transparent explanations, not black-box scores. The microservice scores live transactions, computes exact SHAP feature attributions, and translates numerical risk drivers into clear human-readable narrative text.",
-        tech: "Exposes <code>POST /predict</code> using FastAPI. Loads serialized LightGBM model and TreeExplainer SHAP instance during startup lifespan. Generates natural language explanations identifying primary risk drivers (e.g., intense 24h velocity or abnormal in/out mule ratios).",
+        concept: "Microservice scores live transactions, evaluates fraud probability against optimal cost threshold, computes exact SHAP feature attributions, and translates numerical risk drivers into human-readable narrative text.",
+        tech: "Exposes <code>POST /predict</code> using FastAPI. Dynamically normalizes currencies, passes <code>is_in_cycle</code> flag, and evaluates local TreeExplainer attributions.",
         safeguards: "Fully containerized via Docker (<code>python:3.11-slim</code> with <code>libgomp1</code>). Automated pytest regression suite verified continuously via GitHub Actions CI pipeline.",
         tags: ["FastAPI Microservice", "TreeExplainer SHAP", "Natural Language Narratives", "Docker Container", "GitHub Actions CI"]
       }
@@ -1360,10 +1346,10 @@
         container.innerHTML = "";
 
         // Render Synthetic
-        renderEvaluationPanel(container, data.synthetic, "Synthetic Dataset", "synthetic");
+        renderEvaluationPanel(container, data.synthetic, "Synthetic Dataset (Multi-Currency with Statistical Noise)", "synthetic");
 
         // Render Real
-        renderEvaluationPanel(container, data.real, "Real IBM AML Dataset", "real");
+        renderEvaluationPanel(container, data.real, "IBM AMLworld Benchmark Dataset", "real");
 
         // Update git badge if available
         if (data.synthetic && data.synthetic.git_commit) {
@@ -1384,7 +1370,7 @@
         card.innerHTML = `
           <div class="card-header">
             <span class="card-title">${title}</span>
-            <span class="dataset-badge ${type}">${type === "synthetic" ? "SYNTHETIC — NOT REPRESENTATIVE OF REAL PERFORMANCE" : "REAL IBM AML BENCHMARK"}</span>
+            <span class="dataset-badge ${type}">${type === "synthetic" ? "SYNTHETIC BENCHMARK" : "IBM AMLWORLD BENCHMARK (AGENT-BASED SIMULATION)"}</span>
           </div>
           <div class="empty-state">
             Status: Not yet run.<br>
@@ -1396,7 +1382,10 @@
       }
 
       const isSynthetic = evalData.dataset_type === "synthetic";
-      const badgeText = isSynthetic ? "SYNTHETIC — NOT REPRESENTATIVE OF REAL PERFORMANCE" : "REAL IBM AML BENCHMARK";
+      const badgeText = isSynthetic ? "SYNTHETIC BENCHMARK (STATISTICAL NOISE)" : "IBM AMLWORLD BENCHMARK (AGENT-BASED SIMULATION)";
+
+      const finalM = evalData.final_model || {};
+      const cvM = evalData.time_series_cv || {};
 
       card.innerHTML = `
         <div class="card-header">
@@ -1407,74 +1396,98 @@
         <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-bottom: 16px;">
           Git Commit: ${evalData.git_commit || "unknown"}<br>
           Evaluated At: ${evalData.timestamp || "unknown"}<br>
-          Source: ${evalData.dataset_source || "unknown"} (${evalData.total_records.toLocaleString()} rows)
+          Source: ${evalData.dataset_source || "unknown"} (${evalData.total_records.toLocaleString()} rows | Positives: ${evalData.train_laundering_count + evalData.test_laundering_count})
         </div>
 
         <div class="grid-2" style="margin-bottom: 16px;">
           <div class="metric-card">
-            <div class="metric-label">Final PR-AUC</div>
-            <div class="metric-value">${(evalData.final_model.pr_auc).toFixed(4)}</div>
-            <div class="metric-subtext">ROC-AUC: ${(evalData.final_model.roc_auc).toFixed(4)}</div>
+            <div class="metric-label">Final Test PR-AUC</div>
+            <div class="metric-value">${(finalM.pr_auc || 0).toFixed(4)}</div>
+            <div class="metric-subtext">ROC-AUC: ${(finalM.roc_auc || 0).toFixed(4)}</div>
           </div>
 
           <div class="metric-card">
-            <div class="metric-label">Time-Series CV (5-Fold)</div>
-            <div class="metric-value">${(evalData.time_series_cv.mean_pr_auc).toFixed(4)}</div>
-            <div class="metric-subtext">Std Dev: ±${(evalData.time_series_cv.std_pr_auc).toFixed(4)}</div>
+            <div class="metric-label">5-Fold Time-Series CV</div>
+            <div class="metric-value">${(cvM.mean_pr_auc || 0).toFixed(4)}</div>
+            <div class="metric-subtext">Std Dev: ±${(cvM.std_pr_auc || 0).toFixed(4)}</div>
           </div>
 
           <div class="metric-card">
             <div class="metric-label">Optimal Threshold</div>
-            <div class="metric-value">${(evalData.final_model.optimal_threshold).toFixed(2)}</div>
-            <div class="metric-subtext">Min Business Loss: $${evalData.final_model.min_business_loss.toLocaleString()}</div>
+            <div class="metric-value">${(finalM.optimal_threshold || 0).toFixed(2)}</div>
+            <div class="metric-subtext">Alert Rate: ${(finalM.alert_rate_pct || 0).toFixed(2)}%</div>
           </div>
 
           <div class="metric-card">
-            <div class="metric-label">Without amount_paid</div>
-            <div class="metric-value">${(evalData.sanity_check_no_amount.pr_auc).toFixed(4)}</div>
-            <div class="metric-subtext">Velocity signals only</div>
+            <div class="metric-label">Operational Capacity</div>
+            <div class="metric-value" style="font-size: 16px;">${(finalM.estimated_daily_alerts_per_100k || 0).toLocaleString()} / 100k</div>
+            <div class="metric-subtext">FTE Analysts: ${finalM.estimated_analysts_fte || 0} (15m/alert)</div>
           </div>
         </div>
 
+        <!-- 4-Way Systematic Feature Ablation Study -->
+        ${evalData.ablation_study ? `
+          <div style="margin-bottom: 16px;">
+            <div class="metric-label" style="margin-bottom: 8px;">Systematic Feature Ablation Study</div>
+            <div class="table-container">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ablation Setup</th>
+                    <th>PR-AUC</th>
+                    <th>ROC-AUC</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Object.entries(evalData.ablation_study).map(([k, v]) => `
+                    <tr>
+                      <td style="font-weight: 500; text-transform: capitalize;">${k.replace(/_/g, ' ')}</td>
+                      <td style="font-weight: 600; color: var(--accent-blue);">${v.pr_auc.toFixed(4)}</td>
+                      <td>${v.roc_auc.toFixed(4)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Baselines Comparison -->
         <div style="margin-bottom: 16px;">
-          <div class="metric-label" style="margin-bottom: 8px;">Baseline & Imbalance Comparison</div>
+          <div class="metric-label" style="margin-bottom: 8px;">Baselines & Cross-Validation Variance</div>
           <div class="table-container">
             <table>
               <thead>
                 <tr>
-                  <th>Method</th>
-                  <th>PR-AUC</th>
-                  <th>ROC-AUC</th>
+                  <th>Model / Baseline</th>
+                  <th>Test PR-AUC</th>
+                  <th>5-Fold CV PR-AUC</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td>Dummy Baseline</td>
-                  <td>${evalData.baselines.dummy_baseline ? evalData.baselines.dummy_baseline.pr_auc.toFixed(4) : "N/A"}</td>
-                  <td>${evalData.baselines.dummy_baseline ? evalData.baselines.dummy_baseline.roc_auc.toFixed(4) : "N/A"}</td>
+                  <td>${evalData.baselines && evalData.baselines.test_set && evalData.baselines.test_set.dummy_baseline ? evalData.baselines.test_set.dummy_baseline.pr_auc.toFixed(4) : "N/A"}</td>
+                  <td>${evalData.baselines && evalData.baselines.cv_expanding_window && evalData.baselines.cv_expanding_window.dummy_baseline ? `${evalData.baselines.cv_expanding_window.dummy_baseline.mean_pr_auc.toFixed(4)} ±${evalData.baselines.cv_expanding_window.dummy_baseline.std_pr_auc.toFixed(4)}` : "N/A"}</td>
                 </tr>
                 <tr>
                   <td>Logistic Regression</td>
-                  <td>${evalData.baselines.logistic_regression ? evalData.baselines.logistic_regression.pr_auc.toFixed(4) : "N/A"}</td>
-                  <td>${evalData.baselines.logistic_regression ? evalData.baselines.logistic_regression.roc_auc.toFixed(4) : "N/A"}</td>
+                  <td>${evalData.baselines && evalData.baselines.test_set && evalData.baselines.test_set.logistic_regression ? evalData.baselines.test_set.logistic_regression.pr_auc.toFixed(4) : "N/A"}</td>
+                  <td>${evalData.baselines && evalData.baselines.cv_expanding_window && evalData.baselines.cv_expanding_window.logistic_regression ? `${evalData.baselines.cv_expanding_window.logistic_regression.mean_pr_auc.toFixed(4)} ±${evalData.baselines.cv_expanding_window.logistic_regression.std_pr_auc.toFixed(4)}` : "N/A"}</td>
                 </tr>
                 <tr>
-                  <td>LightGBM (Unweighted)</td>
-                  <td>${evalData.imbalance_comparison.unweighted ? evalData.imbalance_comparison.unweighted.pr_auc.toFixed(4) : "N/A"}</td>
-                  <td>${evalData.imbalance_comparison.unweighted ? evalData.imbalance_comparison.unweighted.roc_auc.toFixed(4) : "N/A"}</td>
-                </tr>
-                <tr>
-                  <td>LightGBM (scale_pos_weight)</td>
-                  <td>${evalData.imbalance_comparison.scale_pos_weight ? evalData.imbalance_comparison.scale_pos_weight.pr_auc.toFixed(4) : "N/A"}</td>
-                  <td>${evalData.imbalance_comparison.scale_pos_weight ? evalData.imbalance_comparison.scale_pos_weight.roc_auc.toFixed(4) : "N/A"}</td>
+                  <td>LightGBM (Final Tuned)</td>
+                  <td style="font-weight: 600; color: var(--status-success);">${(finalM.pr_auc || 0).toFixed(4)}</td>
+                  <td style="font-weight: 600; color: var(--status-success);">${(cvM.mean_pr_auc || 0).toFixed(4)} ±${(cvM.std_pr_auc || 0).toFixed(4)}</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
 
+        <!-- Concept Drift with Multiple Testing Correction -->
         <div>
-          <div class="metric-label" style="margin-bottom: 8px;">Concept Drift Check (KS Test)</div>
+          <div class="metric-label" style="margin-bottom: 8px;">Concept Drift Analysis (Bonferroni & Benjamini-Hochberg FDR)</div>
           <div class="table-container">
             <table>
               <thead>
@@ -1482,16 +1495,20 @@
                   <th>Feature</th>
                   <th>KS Stat</th>
                   <th>p-value</th>
+                  <th>Bonferroni</th>
+                  <th>FDR</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                ${Object.entries(evalData.concept_drift || {}).map(([feat, info]) => `
+                ${Object.entries(evalData.concept_drift_corrected || evalData.concept_drift || {}).map(([feat, info]) => `
                   <tr>
                     <td>${feat}</td>
                     <td>${info.ks_statistic.toFixed(4)}</td>
-                    <td>${info.p_value.toFixed(4)}</td>
-                    <td style="color: ${info.is_drift_detected ? 'var(--status-error)' : 'var(--status-success)'};">
+                    <td>${info.p_value.toFixed(6)}</td>
+                    <td>${info.is_drift_bonferroni !== undefined ? (info.is_drift_bonferroni ? "DRIFT" : "STABLE") : "N/A"}</td>
+                    <td>${info.is_drift_fdr !== undefined ? (info.is_drift_fdr ? "DRIFT" : "STABLE") : "N/A"}</td>
+                    <td style="color: ${info.is_drift_detected ? 'var(--status-error)' : 'var(--status-success)'}; font-weight: 600;">
                       ${info.is_drift_detected ? 'DRIFT' : 'STABLE'}
                     </td>
                   </tr>
@@ -1565,7 +1582,7 @@
       }
     }
 
-    // Load GCP Live Status with Deeply Parsed Metadata
+    // Load GCP Live Status
     async function loadGcpStatus() {
       const container = document.getElementById("gcp-status-container");
       container.innerHTML = `<div class="empty-state"><span class="loading-spinner"></span> Querying live GCP resources via gcloud CLI...</div>`;
@@ -1596,7 +1613,6 @@
           </div>
         `;
 
-        // Check if gcloud failed
         if (!data.jobs.success) {
           html += `
             <div class="card" style="border-color: var(--status-error);">
@@ -1607,7 +1623,6 @@
             </div>
           `;
         } else {
-          // Render Parsed Job Breakdown Cards
           html += `
             <div class="card" style="margin-bottom: 20px;">
               <div class="card-header">
@@ -1661,7 +1676,6 @@
 
           html += `</div>`;
 
-          // GCS Storage Explorer
           html += `
             <div class="card">
               <div class="card-header">
@@ -1700,18 +1714,22 @@
     function setPreset(type) {
       if (type === "legit") {
         document.getElementById("input_amount_paid").value = "50.00";
+        document.getElementById("input_currency").value = "US Dollar";
         document.getElementById("input_sender_tx_count_1h").value = "1";
         document.getElementById("input_sender_tx_count_24h").value = "2";
         document.getElementById("input_sender_amount_sum_24h").value = "100.00";
         document.getElementById("input_receiver_amount_sum_24h").value = "80.00";
         document.getElementById("input_in_out_ratio_24h").value = "0.8000";
+        document.getElementById("input_is_in_cycle").value = "0";
       } else {
         document.getElementById("input_amount_paid").value = "20000.00";
+        document.getElementById("input_currency").value = "US Dollar";
         document.getElementById("input_sender_tx_count_1h").value = "15";
         document.getElementById("input_sender_tx_count_24h").value = "45";
         document.getElementById("input_sender_amount_sum_24h").value = "150000.00";
         document.getElementById("input_receiver_amount_sum_24h").value = "145000.00";
         document.getElementById("input_in_out_ratio_24h").value = "0.9667";
+        document.getElementById("input_is_in_cycle").value = "1";
       }
     }
 
@@ -1726,11 +1744,13 @@
 
       const payload = {
         amount_paid: parseFloat(document.getElementById("input_amount_paid").value),
+        currency: document.getElementById("input_currency").value,
         sender_tx_count_1h: parseInt(document.getElementById("input_sender_tx_count_1h").value),
         sender_tx_count_24h: parseInt(document.getElementById("input_sender_tx_count_24h").value),
         sender_amount_sum_24h: parseFloat(document.getElementById("input_sender_amount_sum_24h").value),
         receiver_amount_sum_24h: parseFloat(document.getElementById("input_receiver_amount_sum_24h").value),
         in_out_ratio_24h: parseFloat(document.getElementById("input_in_out_ratio_24h").value),
+        is_in_cycle: parseInt(document.getElementById("input_is_in_cycle").value),
       };
 
       try {
@@ -1756,11 +1776,11 @@
         container.innerHTML = `
           <div style="margin-bottom: 16px;">
             <div class="metric-card" style="margin-bottom: 12px;">
-              <div class="metric-label">Fraud Probability Score</div>
+              <div class="metric-label">Fraud Risk Score</div>
               <div class="metric-value" style="color: ${data.is_flagged ? 'var(--status-error)' : 'var(--status-success)'};">
                 ${(data.fraud_score * 100).toFixed(2)}%
               </div>
-              <div class="metric-subtext">Decision Threshold: 50.00% (${data.status})</div>
+              <div class="metric-subtext">Decision Threshold: ${(data.decision_threshold * 100).toFixed(2)}% (${data.status})</div>
             </div>
 
             <div class="card" style="background-color: var(--bg-input); margin-bottom: 12px;">

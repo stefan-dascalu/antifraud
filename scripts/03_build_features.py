@@ -5,7 +5,11 @@ from pathlib import Path
 # add project root to python path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from src.features import clean_raw_transactions, compute_account_behavioral_features
+from src.features import (
+    clean_raw_transactions,
+    compute_account_behavioral_features,
+    tag_graph_cycle_features,
+)
 from src.spark_utils import get_spark_session
 
 
@@ -37,12 +41,17 @@ def main() -> None:
     # load raw dataset
     raw_df = spark.read.option("header", "true").option("inferSchema", "true").csv(raw_path)
 
-    # clean schema and parse timestamps
+    # 1. clean schema, parse timestamps, and apply FX currency conversion
+    print("standardizing schema, parsing timestamps, and applying FX currency conversion...")
     clean_df = clean_raw_transactions(raw_df)
 
-    # compute account-level behavioral features
+    # 2. compute account-level behavioral rolling window features
     print("computing rolling behavioral features using spark window functions...")
-    featured_df = compute_account_behavioral_features(clean_df)
+    behavioral_df = compute_account_behavioral_features(clean_df)
+
+    # 3. detect 3-hop graph cycles within 24h and tag is_in_cycle feature
+    print("computing 3-hop graph cycle self-joins and tagging is_in_cycle feature...")
+    featured_df = tag_graph_cycle_features(behavioral_df, max_window_seconds=86400)
 
     print("\n--- feature dataframe schema ---")
     featured_df.printSchema()
@@ -53,10 +62,11 @@ def main() -> None:
         "timestamp",
         "sender_account",
         "receiver_account",
-        "amount_paid",
+        "amount_paid_usd",
         "sender_tx_count_1h",
         "sender_tx_count_24h",
         "in_out_ratio_24h",
+        "is_in_cycle",
         "is_laundering",
     ).show(10, truncate=False)
 
@@ -68,10 +78,7 @@ def main() -> None:
         .parquet(processed_dir)
     )
 
-    print(f"successfully saved parquet file to destination: {processed_dir}")
-
-    # stop spark session
-    spark.stop()
+    print("[SUCCESS] Feature engineering and graph cycle tagging completed successfully.")
 
 
 if __name__ == "__main__":

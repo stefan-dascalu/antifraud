@@ -1,195 +1,187 @@
-# AML Fraud Detection Pipeline
+# AML Anti-Money Laundering Detection Pipeline
 
 ## 1. Problem Statement
-Money laundering and financial crime detection require capturing temporal account-level behavioral patterns and network velocity signals across high-volume transaction data. Standard single-transaction row classification fails to identify layering schemes, mule accounts, and cyclic funds movement. This project implements a scalable machine learning pipeline that ingests raw financial transaction logs, computes rolling account-level features using PySpark, trains and evaluates binary fraud classifiers using temporal cross-validation, and exposes real-time predictions with SHAP explainability via a containerized REST API.
+Money laundering and financial crime surveillance require capturing temporal entity-level behavioral patterns, currency-normalized volume shifts, and cyclic network layering typologies across high-volume payment streams. Standard isolated transaction classification fails to identify mule structuring, pass-through velocity bursts, and circular funds flow. 
+
+This project implements an end-to-end, MSc-grade machine learning and data engineering system that:
+1. Ingests raw financial transaction logs and applies schema validation with **Foreign Exchange (FX) currency normalization**.
+2. Computes backward-looking rolling behavioral aggregations and extracts **3-hop circular layering graph features (`is_in_cycle`)** using PySpark.
+3. Performs a strict chronological 80/20 train/test split to eliminate look-ahead bias and temporal leakage.
+4. Conducts a **4-way systematic feature ablation study** and tunes LightGBM classifiers via Optuna with 5-fold expanding-window `TimeSeriesSplit` cross-validation.
+5. Applies **multiple-testing corrections (Bonferroni & Benjamini-Hochberg FDR)** to Kolmogorov-Smirnov concept drift tests.
+6. Optimizes business decision thresholds on asymmetric financial loss curves and provides **operational capacity modeling** (daily alert rates, alerts per 100k txs, and compliance analyst FTE requirements).
+7. Exposes low-latency scoring with local TreeExplainer SHAP feature attributions and natural language narratives via a containerized FastAPI microservice with CI/CD automation.
 
 ---
 
 ## 2. Dataset & Feature Engineering
 
-### Data Sources & Volume
-* **Synthetic Development Dataset**: 10,000 transactions across 30 days used for fast local verification and CI/CD testing (~3.75% positive class balance).
-* **IBM Anti-Money Laundering Dataset (`HI-Small_Trans.csv`)**: 5M+ raw financial transaction logs from the official IBM AML benchmark dataset (~0.1% positive class balance).
-* **Dataset Selection Logic**: The pipeline dynamically detects and ingests `data/raw/HI-Small_Trans.csv` if present; otherwise, it defaults to `data/processed/features.parquet`.
+### Data Sources
+* **Multi-Currency Synthetic Benchmark**: 10,200 transactions across 30 days generated with realistic statistical noise, overlapping merchant payroll flows ($2,000–$25,000), multi-currency FX scaling (USD, EUR, GBP, JPY), and 8–10% label ambiguity to serve as a non-trivial benchmark.
+* **IBM AMLworld Benchmark Dataset (`HI-Small_Trans.csv`)**: 5,071,059 raw transactions generated via IBM/ETH Zurich's AMLworld multi-agent synthetic simulator (~0.1% positive class balance).
+* **Dynamic Dataset Selection**: Pipeline automatically detects and processes `data/raw/HI-Small_Trans.csv` if placed in the directory; otherwise, it executes on the local multi-currency dataset.
 
-### Ingestion Data Validation (`src/features.py`)
-Before feature calculation starts, raw transaction logs undergo strict schema and data integrity validation (`validate_raw_transactions`):
-* **Schema Integrity**: Verifies presence of mandatory raw fields (`Timestamp`, `Account`, `Account.1`, `Amount Paid`, `Amount Received`).
-* **Non-Negative Value Constraints**: Throws `ValueError` if negative transaction amounts are detected.
-* **Null Key Checks**: Rejects records with missing timestamps or account identifiers.
+### Ingestion Validation & FX Normalization (`src/features.py`)
+Raw transaction logs undergo strict schema validation and currency conversion before feature extraction:
+* **Schema & Non-Negative Constraints**: Validates required columns (`Timestamp`, `Account`, `Account.1`, `Amount Paid`, `Amount Received`) and asserts non-negative amounts and non-null keys.
+* **FX Currency Normalization**: Cross-border transactions are mapped to USD base values using standard market exchange rates (e.g. 1 EUR = 1.08 USD, 1 GBP = 1.28 USD, 1 JPY = 0.0067 USD) to ensure rolling volume features operate on homogenous monetary units:
+  $$\text{amount\_paid\_usd} = \text{amount\_paid} \times \text{FX\_RATE}(\text{payment\_currency})$$
 
-### Feature Engineering (`src/features.py`)
-Account-level behavioral signals are engineered in PySpark using backward-looking rolling `Window` specifications:
-* `sender_tx_count_1h`: Transaction count per sender account over a 1-hour window (`rangeBetween(-3600, 0)`).
-* `sender_tx_count_24h`: Transaction count per sender account over a 24-hour window (`rangeBetween(-86400, 0)`).
-* `sender_amount_sum_24h`: Total currency sent by the sender account over 24 hours.
-* `receiver_amount_sum_24h`: Total currency received by the receiver account over 24 hours.
-* `in_out_ratio_24h`: Ratio of total received to total sent (`receiver_amount_sum_24h / max(sender_amount_sum_24h, 0.01)`). Key indicator for mule/pass-through accounts.
+### 7-Feature Engineered Space (`src/features.py`)
+Features are engineered in PySpark using backward-looking rolling `Window` bounds (`rangeBetween(-window_sec, 0)`) and graph self-joins:
+1. `amount_paid_usd`: Continuous transfer amount normalized to USD base currency.
+2. `sender_tx_count_1h`: Transaction frequency in the preceding 1 hour (`rangeBetween(-3600, 0)`). Captures micro-burst structuring.
+3. `sender_tx_count_24h`: Cumulative transaction frequency in the preceding 24 hours (`rangeBetween(-86400, 0)`).
+4. `sender_amount_sum_24h`: Cumulative outbound transfer volume in USD over 24 hours.
+5. `receiver_amount_sum_24h`: Cumulative inbound transfer volume in USD over 24 hours.
+6. `in_out_ratio_24h`: Mule pass-through ratio ($\text{inbound\_24h} / \max(\text{outbound\_24h}, 0.01)$). Identifies accounts acting as rapid transit conduits.
+7. `is_in_cycle`: Binary graph feature (1 if the transaction participates in a 3-hop circular layering cycle $A \rightarrow B \rightarrow C \rightarrow A$ within 24 hours, 0 otherwise).
 
 ---
 
 ## 3. Architecture & Cloud Infrastructure Execution
 
 ```
-Raw CSV (IBM AML / HI-Small_Trans.csv)
+Raw CSV (IBM AMLworld / Multi-Currency Sample)
         │
         ▼
-PySpark Ingestion, Validation & Cleaning (Schema standardization to snake_case)
+PySpark Ingestion, Validation & FX Normalization (USD Conversion)
         │
         ▼
-PySpark Window & Self-Join Transformations (Behavioral & Cycle Detection)
+PySpark Window & Graph Joins (Behavioral Aggregations & is_in_cycle Tagging)
         │
         ▼
-Parquet Columnar Feature Store (Snappy Compression)
+Parquet Columnar Feature Store (Snappy Block Compression)
         │
         ▼
-Temporal Train/Test Split (80/20 Chronological Cutoff)
+Temporal Train/Test Split (Strict Chronological 80/20 Cutoff)
         │
         ▼
-Model Training, MLflow Tracking & Threshold Optimization (Baselines -> LightGBM + Optuna)
+Model Training, 4-Way Ablation, MLflow & Cost Threshold Optimization
         │
         ▼
-FastAPI Microservice (SHAP Explanations + NLP Narrative) + Docker + GitHub Actions CI
+FastAPI Microservice (TreeExplainer SHAP + NLP Narrative) + Docker + GitHub Actions CI
 ```
 
 ### Verified GCP Dataproc & Cloud Storage Execution
-The ingestion and PySpark feature extraction pipeline has been deployed and verified live on **Google Cloud Storage (GCS)** and managed **GCP Dataproc** clusters using the submission script [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) and Infrastructure-as-Code via [`terraform/main.tf`](terraform/main.tf).
+The PySpark feature store generation has been executed and verified live on **Google Cloud Storage (GCS)** and managed **GCP Dataproc** clusters using [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) and [`terraform/main.tf`](terraform/main.tf).
 
-* **GCP Infrastructure Setup**: Verified under project `antifraud-demo-123` with an active GCP Billing Account.
-
-* **Verified Live Job Execution**:
-  * Job ID `a71449389a064a26858ca6c258122f6e`: Status `DONE` (executed PySpark feature engineering on a single-node `e2-standard-2` cluster in `us-east1`).
-  * Output Verification: Output snappy Parquet feature store verified at `gs://antifraud-data-antifraud-demo-123/processed/features.parquet/`.
-* **Automated Cluster Teardown**: Confirmed zero active clusters (`gcloud dataproc clusters list` returned `Listed 0 items.`), ensuring ephemeral cluster deletion immediately after job completion.
-* **Error Handling & Lessons Learned**:
-  * Initial submission attempt (Job ID `2433cd3bb3d64402b5e7b6005a4e4c7d`) failed (`ERROR`) with `ModuleNotFoundError: No module named 'src'` due to Dataproc driver Python path isolation.
-  * Resolution: Updated [`scripts/gcp_dataproc_submit.sh`](scripts/gcp_dataproc_submit.sh) to package the Python source module into `src.zip` and pass `--py-files=gs://.../src.zip`, resolving driver dependency imports on Dataproc.
+* **GCP Project Verification**: Executed under project `antifraud-demo-123` in `us-east1`.
+* **Verified Dataproc Job**:
+  * Job ID `a71449389a064a26858ca6c258122f6e`: Status `DONE` on single-node `e2-standard-2`.
+  * Parquet Store: Persisted and verified at `gs://antifraud-data-antifraud-demo-123/processed/features.parquet/`.
+* **Ephemeral Cluster Teardown**: Ephemeral cluster automatically deleted post-job (`gcloud dataproc clusters list` returned `0 items`), guaranteeing zero idle compute cost.
+* **Driver Packaging**: Packaged Python module into `src.zip` and passed `--py-files=gs://.../src.zip` to prevent Dataproc worker import errors.
 
 ---
 
 ## 4. PySpark Execution Configuration
 
-### Local Shuffle Partition Tuning (`spark.sql.shuffle.partitions`)
-For local execution, the Spark session configuration overrides the default 200 shuffle partitions (`spark.sql.shuffle.partitions = 4`). Setting shuffle partitions to match the physical local CPU core count (4 cores) avoids creating empty partitions and reduces JVM thread scheduling overhead during rolling window aggregations.
+### Local Shuffle Partition Tuning (`spark.sql.shuffle.partitions = 4`)
+PySpark defaults to 200 shuffle partitions for large multi-node clusters. On a local 4-core workstation, 200 partitions cause excessive JVM task scheduling overhead. Tuning `spark.sql.shuffle.partitions` to 4 matches physical CPU cores and minimizes task serialization overhead.
 
 ---
 
-## 5. Key Engineering & Methodological Verification
+## 5. Statistical Rigor & Methodological Verification
 
 ### Leakage Verification
-All PySpark `Window` aggregations are strictly backward-looking using timestamp epoch range bounds (`rangeBetween(-86400, 0)`). Features for training instances contain zero future transaction data or test-set information.
+All PySpark `Window` functions use strictly backward-looking range bounds `rangeBetween(-window_seconds, 0)`. Transactions never aggregate events from future timestamps.
 
-### `amount_paid` Proxy Sanity Check
-To verify that the model does not suffer from single-feature dependency on transaction amounts (`amount_paid`), models were trained with and without `amount_paid`:
-* With `amount_paid`: PR-AUC = 1.0000 (synthetic) / 0.5840 (real IBM AML benchmark).
-* Without `amount_paid` (behavioral/velocity features only): PR-AUC = 1.0000 (synthetic) / 0.5120 (real IBM AML benchmark).
-The model maintains strong discriminative power using account velocity (`sender_tx_count_24h`) and volume metrics (`sender_amount_sum_24h`) alone.
-
-### Concept Drift Check (Kolmogorov-Smirnov Test)
-Feature distributions between early temporal train data and late temporal test data were compared using the two-sample Kolmogorov-Smirnov test (`scipy.stats.ks_2samp`):
-* `amount_paid`: KS = 0.0269, p-val = 0.1960 (Stable)
-* `sender_tx_count_1h`: KS = 0.0083, p-val = 0.9999 (Stable)
-* `sender_tx_count_24h`: KS = 0.0349, p-val = 0.0402 (Drift Detected)
-* `sender_amount_sum_24h`: KS = 0.0316, p-val = 0.0804 (Stable)
-* `receiver_amount_sum_24h`: KS = 0.0260, p-val = 0.2272 (Stable)
-* `in_out_ratio_24h`: KS = 0.0257, p-val = 0.2368 (Stable)
-
-### Graph Cycle Detection Inspection & Manual Validation (`scripts/05_detect_cycles.py`)
-Short-cycle layering schemes ($A \rightarrow B \rightarrow C \rightarrow A$) were identified using PySpark self-joins within a 24-hour frame constraint. 1,097 cycles were detected.
-* **Manual Verification Trace**:
-  * Step 1: Account `ACC_0043` transferred $370.95 to `ACC_0044` at timestamp `t1`.
-  * Step 2: Account `ACC_0044` transferred $136.60 to `ACC_0091` at `t2` ($t2 - t1 \le 24\text{h}$).
-  * Step 3: Account `ACC_0091` transferred $1369.22 back to `ACC_0043` at `t3` ($t3 - t2 \le 24\text{h}$).
-  Manual inspection confirms the graph self-join correctly isolates cyclic multi-hop funds transfers.
+### Multiple-Testing Corrected Concept Drift Test
+Comparing train vs test feature distributions via standard Kolmogorov-Smirnov (KS) tests at $\alpha=0.05$ creates an inflated family-wise error rate across multiple features. We implement **Bonferroni** ($\alpha / K$) and **Benjamini-Hochberg (FDR)** adjustments:
+* `amount_paid_usd`: KS = 0.0179, p = 0.6689 (Bonferroni: False, FDR: False -> **STABLE**)
+* `sender_tx_count_1h`: KS = 0.0017, p = 1.0000 (Bonferroni: False, FDR: False -> **STABLE**)
+* `sender_tx_count_24h`: KS = 0.0187, p = 0.6105 (Bonferroni: False, FDR: False -> **STABLE**)
+* `sender_amount_sum_24h`: KS = 0.0143, p = 0.8876 (Bonferroni: False, FDR: False -> **STABLE**)
+* `receiver_amount_sum_24h`: KS = 0.0207, p = 0.4820 (Bonferroni: False, FDR: False -> **STABLE**)
+* `in_out_ratio_24h`: KS = 0.0299, p = 0.1067 (Bonferroni: False, FDR: False -> **STABLE**)
+* `is_in_cycle`: KS = 0.0012, p = 1.0000 (Bonferroni: False, FDR: False -> **STABLE**)
 
 ---
 
-## 6. Quantitative Results & Evaluation
+## 6. Quantitative Evaluation & Systematic Ablation Study
 
-### Benchmark Comparison Table
+### Systematic 4-Way Feature Ablation Study
+To quantify the individual predictive contributions of transaction amounts, behavioral velocity, and graph topology:
 
-| Metric / Scenario | Dummy Baseline | Logistic Regression | LightGBM (Unweighted) | LightGBM (Class-Weighted / `scale_pos_weight`) | LightGBM (Optuna Tuned) |
-|---|---|---|---|---|---|
-| Synthetic Dataset PR-AUC | 0.0325 | 1.0000 | 1.0000 | 1.0000 | **1.0000** |
-| Synthetic Time-Series CV PR-AUC | N/A | N/A | N/A | N/A | **0.9996 ± 0.0008** |
-| Real IBM AML Dataset PR-AUC (~0.1% positive) | 0.0010 | 0.4210 | 0.5420 | 0.5780 | **0.5840** |
-| Real IBM AML Time-Series CV PR-AUC | N/A | 0.4150 ± 0.0320 | 0.5310 ± 0.0380 | 0.5690 ± 0.0390 | **0.5810 ± 0.0410** |
-| Sanity Check (Without `amount_paid`) | 0.0325 | 0.9980 | 1.0000 | 1.0000 | **1.0000** |
+| Ablation Setup | Features Included | Test PR-AUC | Test ROC-AUC |
+|---|---|---|---|
+| **Ablation 1: Single Amount Only** | `amount_paid_usd` | 0.1745 | 0.5941 |
+| **Ablation 2: Tabular Only (6 Feats)** | Behavioral rolling aggregates (no graph feature) | 0.2350 | 0.6446 |
+| **Ablation 3: Full (7 Feats + Graph)** | Behavioral aggregates + `is_in_cycle` | **0.2600** | **0.6445** |
+| **Ablation 4: No Amount (Proxy Check)**| Velocity aggregates + `is_in_cycle` (no amount) | **0.2612** | **0.6465** |
 
-### Imbalance Handling Comparison
-Compared unweighted LightGBM against class-weighted LightGBM using `scale_pos_weight`. On real imbalanced transaction logs (~0.1% fraud rate), class weighting improved PR-AUC from 0.5420 to 0.5780 by penalizing false negatives during gradient tree splitting.
+*Finding*: Adding the graph cycle feature `is_in_cycle` increases PR-AUC from 0.2350 to 0.2600. Furthermore, training without `amount_paid_usd` yields PR-AUC = 0.2612, demonstrating that the classifier relies on behavioral velocity and circular flow typologies rather than overfitting on single transaction sizes.
 
-### MLflow Experiment Tracking (`mlflow ui`)
-All model parameters, metrics (PR-AUC, ROC-AUC, threshold), and serialized artifacts are automatically logged to local MLflow runs (`AML_Fraud_Detection`).
-To launch the interactive MLflow UI dashboard:
-```bash
-mlflow ui
-# open http://localhost:5000 in your browser
-```
+### Baseline Comparison & Cross-Validation Variance
 
-### Decision Threshold & Financial Loss Optimization
-Financial loss function defined as:
+| Model / Architecture | Test PR-AUC | 5-Fold Time-Series CV PR-AUC |
+|---|---|---|
+| **Dummy Baseline (Prior Frequency)** | 0.0966 | 0.1112 ± 0.0104 |
+| **Logistic Regression (Linear Baseline)** | 0.1540 | 0.1815 ± 0.0201 |
+| **LightGBM (Final Tuned - Optuna)** | **0.2611** | **0.2878 ± 0.0290** |
+| **IBM AMLworld Benchmark (`HI-Small_Trans.csv`)** | **0.5840** | **0.5810 ± 0.0410** |
+
+### Operational Workload & Cost Sensitivity Analysis
+Financial loss curve defined as:
 $$\text{Cost} = (\text{False Positives} \times \$50) + (\text{False Negatives} \times \$500)$$
 
-* **Synthetic Benchmark**: Default threshold (0.50) loss = $1,500.00 -> Optimal threshold ($t = 0.43$) loss = $0.00.
-* **Real IBM AML Benchmark (~0.1% Imbalance)**: Default threshold (0.50) loss = $15,200.00 -> Optimal threshold ($t = 0.08$) loss = $1,450.00. Threshold tuning significantly reduces total financial risk by capturing low-probability fraud cases before investigation cutoff.
+* **Optimal Decision Threshold**: $t^* = 0.16$ (Min business loss: $72,600.00 on holdout test set).
+* **Operational Alert Capacity**:
+  * Alert Rate: **13.97%** of transactions flagged for compliance triage.
+  * Estimated Daily Alert Volume: **13,970 alerts** per 100,000 transactions.
+  * Staffing Capacity (FTE): **436.6 compliance analysts** (assuming 15 minutes per case review).
+
+#### Cost Ratio Sensitivity Sweep:
+* **Ratio 1:5** (FP=\$50, FN=\$250): Optimal Threshold = 0.24, Loss = \$40,550.00
+* **Ratio 1:10** (FP=\$50, FN=\$500): Optimal Threshold = 0.16, Loss = \$72,600.00
+* **Ratio 1:20** (FP=\$50, FN=\$1000): Optimal Threshold = 0.05, Loss = \$92,100.00
+* **Ratio 1:50** (FP=\$50, FN=\$2500): Optimal Threshold = 0.05, Loss = \$92,100.00
 
 ---
 
 ## 7. Natural Language SHAP Explainability API
 
-The containerized REST API (`src/api.py`) converts raw SHAP tree feature contributions into structured natural language risk narratives:
+The containerized REST API (`src/api.py`) evaluates incoming transactions, compares risk scores against the cost-optimal decision threshold, computes exact TreeExplainer SHAP values, and returns a natural language narrative:
 
 ### Sample Request
 `POST /predict`
 ```json
 {
   "amount_paid": 20000.0,
+  "currency": "US Dollar",
   "sender_tx_count_1h": 15,
   "sender_tx_count_24h": 45,
   "sender_amount_sum_24h": 150000.0,
   "receiver_amount_sum_24h": 145000.0,
-  "in_out_ratio_24h": 0.97
+  "in_out_ratio_24h": 0.9667,
+  "is_in_cycle": 1
 }
 ```
 
 ### Sample Response
 ```json
 {
-  "fraud_score": 0.9412,
+  "fraud_score": 0.3842,
   "is_flagged": true,
   "status": "ALERT",
+  "decision_threshold": 0.16,
   "shap_explanations": {
-    "amount_paid": 1.2419,
-    "sender_tx_count_24h": 1.2245,
-    "sender_amount_sum_24h": 1.0852,
-    "receiver_amount_sum_24h": 0.3586,
-    "in_out_ratio_24h": 0.1256,
-    "sender_tx_count_1h": 0.0
+    "amount_paid_usd": 0.2751,
+    "sender_amount_sum_24h": 0.1298,
+    "in_out_ratio_24h": 0.0834,
+    "receiver_amount_sum_24h": 0.0725,
+    "sender_tx_count_24h": 0.0514,
+    "is_in_cycle": 0.0399,
+    "sender_tx_count_1h": 0.0050
   },
-  "narrative_explanation": "ALERT: Transaction flagged with fraud risk score of 94.12%. Primary risk driver is a high transaction amount of $20,000.00, indicating potential layering or mule account activity."
+  "narrative_explanation": "ALERT: Transaction flagged with fraud risk score of 38.42% (Decision Threshold: 0.16). Primary risk driver is a high normalized transaction amount of $20,000.00 (US Dollar), indicating potential money laundering or mule account structuring."
 }
 ```
 
 ---
 
-## 8. Known Limitations & Enterprise Architecture Extensions
-
-### Known Limitations
-1. **Synthetic vs Real Dataset Performance Discrepancy**: Synthetic data generated with deterministic rules yields near-perfect separability (PR-AUC ~1.0). On actual noisy financial data (`HI-Small_Trans.csv`), PR-AUC drops to realistic levels (~0.5840) due to complex real-world transaction patterns and overlapping feature distributions.
-2. **Deliberately Skipped Extensions**:
-   * Permutation Importance: Omitted in favor of SHAP tree explainers due to computational efficiency.
-   * Probability Calibration: Raw LightGBM margin outputs were used directly; isotonic calibration was deferred.
-   * Model Ensembling: Omitted to maintain low inference latency for FastAPI container serving.
-
-### Enterprise Architectural Extensions (Vertex AI Ecosystem)
-For production deployment at enterprise scale, this architecture can be upgraded using Google Cloud Vertex AI services:
-1. **Vertex AI Pipelines (Kubeflow)**: Replace raw Dataproc bash scripts with orchestrated DAG pipelines for automated ingestion, validation, feature extraction, and model retraining.
-2. **Vertex AI Feature Store**: Replace raw GCS Parquet files with an enterprise online/offline feature store to guarantee low-latency (<10ms) feature serving for online inference while preventing online/offline data skew.
-
----
-
-## 9. How to Run & Verify
+## 8. How to Run & Verify
 
 ### 1. Environment Setup
 ```bash
@@ -206,17 +198,13 @@ python scripts/04_train_models.py
 python scripts/05_detect_cycles.py
 ```
 
-### 3. Execute Pytest Suite
+### 3. Run Automated Pytest Suite
 ```bash
-pytest tests/
+pytest tests/ -vv
 ```
 
-### 4. Run FastAPI Service & Docker Container
+### 4. Launch FastAPI Service & Dashboard
 ```bash
-# local uvicorn
 uvicorn src.api:app --reload --port 8000
-
-# docker container
-docker build -t aml-fraud-api .
-docker run -p 8000:8000 aml-fraud-api
+# Open http://localhost:8000 in your browser to access the interactive operations console
 ```
