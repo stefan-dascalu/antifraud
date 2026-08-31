@@ -208,7 +208,7 @@ def main() -> None:
         pickle.dump(final_model, f)
     print(f"\nSaved trained model binary to: {model_output_file}")
 
-    with mlflow.start_run(run_name="MSc_Tuned_LightGBM_Final"):
+    with mlflow.start_run(run_name="Tuned_LightGBM_Final"):
         mlflow.log_params(best_params)
         mlflow.log_metric("pr_auc", final_eval["pr_auc"])
         mlflow.log_metric("roc_auc", final_eval["roc_auc"])

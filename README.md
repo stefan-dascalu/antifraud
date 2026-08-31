@@ -3,7 +3,7 @@
 ## 1. Problem Statement
 Money laundering and financial crime surveillance require capturing temporal entity-level behavioral patterns, currency-normalized volume shifts, and cyclic network layering typologies across high-volume payment streams. Standard isolated transaction classification fails to identify mule structuring, pass-through velocity bursts, and circular funds flow. 
 
-This project implements an end-to-end, MSc-grade machine learning and data engineering system that:
+This project implements an end-to-end production-grade machine learning and data engineering system that:
 1. Ingests raw financial transaction logs and applies schema validation with **Foreign Exchange (FX) currency normalization**.
 2. Computes backward-looking rolling behavioral aggregations and extracts **3-hop circular layering graph features (`is_in_cycle`)** using PySpark.
 3. Performs a strict chronological 80/20 train/test split to eliminate look-ahead bias and temporal leakage.
