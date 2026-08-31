@@ -11,6 +11,7 @@ import shap
 import lightgbm as lgb
 import mlflow
 import mlflow.lightgbm
+from sklearn.metrics import confusion_matrix, precision_recall_curve
 
 # add project root to python path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
@@ -170,14 +171,66 @@ def main() -> None:
     operational_stats = find_optimal_business_threshold(
         y_test.values, test_probs, cost_false_positive=50.0, cost_false_negative=500.0, daily_tx_volume_estimate=100_000
     )
-    print(f"Optimal Threshold: {operational_stats['optimal_threshold']:.2f}")
+    opt_t = float(operational_stats["optimal_threshold"])
+    print(f"Optimal Threshold: {opt_t:.2f}")
     print(f"Min Business Loss on Test Set: ${operational_stats['min_business_loss']:,.2f}")
     print(f"Alert Rate: {operational_stats['alert_rate_pct']:.3f}% (Est. {operational_stats['estimated_daily_alerts_per_100k']} daily alerts per 100k txs)")
     print(f"Compliance Analysts Needed (FTE): {operational_stats['estimated_analysts_fte']} analysts (assuming 15 min/case)")
 
-    print("\nCost Ratio Sensitivity Sweep:")
-    for sweep in operational_stats["cost_sensitivity_sweep"]:
-        print(f"  - Ratio {sweep['cost_ratio']} (FP=${sweep['fp_cost']}, FN=${sweep['fn_cost']}): Optimal Threshold = {sweep['optimal_threshold']:.2f}, Loss = ${sweep['min_loss']:,.2f}")
+    # Compute exact Confusion Matrix at optimal threshold
+    preds_opt = (test_probs >= opt_t).astype(int)
+    cm = confusion_matrix(y_test.values, preds_opt)
+    tn, fp, fn, tp = [int(v) for v in cm.ravel()]
+    prec = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    rec = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1_val = 2 * prec * rec / (prec + rec) if (prec + rec) > 0 else 0.0
+
+    confusion_matrix_summary = {
+        "threshold": opt_t,
+        "true_positives": tp,
+        "false_positives": fp,
+        "true_negatives": tn,
+        "false_negatives": fn,
+        "precision": round(float(prec), 4),
+        "recall": round(float(rec), 4),
+        "f1_score": round(float(f1_val), 4),
+        "total_test_samples": int(len(y_test)),
+    }
+
+    # Generate Precision-Recall Curve samples (30 points)
+    prec_arr, rec_arr, thresh_arr = precision_recall_curve(y_test.values, test_probs)
+    step = max(1, len(thresh_arr) // 30)
+    pr_curve_samples = []
+    for i in range(0, len(thresh_arr), step):
+        pr_curve_samples.append({
+            "threshold": round(float(thresh_arr[i]), 4),
+            "precision": round(float(prec_arr[i]), 4),
+            "recall": round(float(rec_arr[i]), 4)
+        })
+    # Add final endpoint
+    pr_curve_samples.append({
+        "threshold": 1.0,
+        "precision": round(float(prec_arr[-1]), 4),
+        "recall": round(float(rec_arr[-1]), 4)
+    })
+
+    # Generate Threshold vs Business Loss & Capacity curve points
+    threshold_curve_points = []
+    for t_val in np.linspace(0.02, 0.98, 49):
+        p_bin = (test_probs >= t_val).astype(int)
+        c_fp = np.sum((y_test.values == 0) & (p_bin == 1))
+        c_fn = np.sum((y_test.values == 1) & (p_bin == 0))
+        t_loss = float(c_fp * 50.0 + c_fn * 500.0)
+        t_alert_pct = float(np.mean(p_bin) * 100.0)
+        t_daily_alerts = int(round((t_alert_pct / 100.0) * 100_000))
+        t_fte = round((t_daily_alerts * 15.0) / (60.0 * 8.0), 1)
+        threshold_curve_points.append({
+            "threshold": round(float(t_val), 2),
+            "business_loss": round(t_loss, 2),
+            "alert_rate_pct": round(t_alert_pct, 2),
+            "daily_alerts_per_100k": t_daily_alerts,
+            "analysts_fte": t_fte
+        })
 
     # STEP 8: TreeExplainer SHAP Local Attribution
     print("\n--- STEP 8: TREEEXPLAINER SHAP LOCAL FEATURE IMPORTANCES ---")
@@ -202,6 +255,42 @@ def main() -> None:
             "feature": str(row["feature"]),
             "mean_abs_shap": round(float(row["mean_abs_shap"]), 6)
         })
+
+    # Extract concrete test set sample for individual waterfall demonstration
+    flagged_pos_indices = np.where((test_probs >= opt_t) & (y_test.values == 1))[0]
+    sample_idx = int(flagged_pos_indices[0]) if len(flagged_pos_indices) > 0 else 0
+    sample_row = X_test.iloc[sample_idx].to_dict()
+    sample_shap = {col: round(float(val), 4) for col, val in zip(all_features, shap_vals[sample_idx])}
+    base_val = float(explainer.expected_value[1]) if isinstance(explainer.expected_value, (list, np.ndarray)) else float(explainer.expected_value)
+
+    # Narrative for sample waterfall
+    sorted_sample_shap = sorted(sample_shap.items(), key=lambda x: x[1], reverse=True)
+    top_driver_name, _ = sorted_sample_shap[0]
+    desc_map = {
+        "amount_paid_usd": f"a high normalized transfer amount of ${sample_row.get('amount_paid_usd', 0):,.2f}",
+        "sender_amount_sum_24h": f"a large cumulative 24h outbound volume of ${sample_row.get('sender_amount_sum_24h', 0):,.2f}",
+        "in_out_ratio_24h": f"an abnormal pass-through in/out ratio of {sample_row.get('in_out_ratio_24h', 0):.2f}",
+        "receiver_amount_sum_24h": f"a large cumulative 24h inbound volume of ${sample_row.get('receiver_amount_sum_24h', 0):,.2f}",
+        "sender_tx_count_24h": f"an intense 24h transfer frequency ({int(sample_row.get('sender_tx_count_24h', 0))} txs)",
+        "is_in_cycle": "participation in a 3-hop circular layering cycle (A -> B -> C -> A)",
+        "sender_tx_count_1h": f"an elevated 1h transfer velocity ({int(sample_row.get('sender_tx_count_1h', 0))} txs)",
+    }
+    sample_narrative = (
+        f"ALERT: Transaction flagged with fraud risk score of {test_probs[sample_idx]:.2%} "
+        f"(Optimal Threshold: {opt_t:.2f}). Primary risk driver is {desc_map.get(top_driver_name, top_driver_name)}, "
+        f"indicating potential money laundering or mule account structuring."
+    )
+
+    individual_waterfall_case = {
+        "test_sample_index": sample_idx,
+        "ground_truth_label": int(y_test.values[sample_idx]),
+        "predicted_probability": round(float(test_probs[sample_idx]), 4),
+        "is_flagged_alert": bool(test_probs[sample_idx] >= opt_t),
+        "base_value_log_odds": round(base_val, 4),
+        "input_features": {k: float(v) for k, v in sample_row.items()},
+        "shap_contributions": sample_shap,
+        "narrative_explanation": sample_narrative
+    }
 
     # STEP 9: Save Serialized Model Binary & MLflow Logging
     with open(model_output_file, "wb") as f:
@@ -251,7 +340,11 @@ def main() -> None:
             "estimated_analysts_fte": float(operational_stats["estimated_analysts_fte"]),
             "cost_sensitivity_sweep": operational_stats["cost_sensitivity_sweep"],
         },
+        "confusion_matrix": confusion_matrix_summary,
+        "precision_recall_curve": pr_curve_samples,
+        "threshold_curve": threshold_curve_points,
         "shap_importance": shap_list,
+        "individual_waterfall_case": individual_waterfall_case,
     }
 
     with open(metrics_output_file, "w", encoding="utf-8") as f:
