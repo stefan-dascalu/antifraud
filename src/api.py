@@ -294,7 +294,7 @@ def get_detected_cycles_summary() -> Dict[str, Any]:
 
 @app.get("/api/gcp/status")
 def get_gcp_live_status() -> Dict[str, Any]:
-    """query gcloud CLI live for Dataproc jobs, clusters, and GCS storage status."""
+    """query gcloud CLI live for Dataproc jobs, clusters, and GCS storage status with detailed parsed metadata."""
     start_time = time.time()
     
     # 1. query active project
@@ -316,9 +316,28 @@ def get_gcp_live_status() -> Dict[str, Any]:
 
     jobs_data = []
     jobs_error = None
+    parsed_jobs = []
     if jobs_proc.returncode == 0:
         try:
             jobs_data = json.loads(jobs_proc.stdout) if jobs_proc.stdout.strip() else []
+            for j in jobs_data:
+                job_ref = j.get("reference", {})
+                status_obj = j.get("status", {})
+                placement = j.get("placement", {})
+                pyspark = j.get("pysparkJob", {})
+                
+                parsed_jobs.append({
+                    "job_id": job_ref.get("jobId", "unknown"),
+                    "project_id": job_ref.get("projectId", current_project),
+                    "state": status_obj.get("state", "UNKNOWN"),
+                    "state_start_time": status_obj.get("stateStartTime", "unknown"),
+                    "details": status_obj.get("details", ""),
+                    "cluster_name": placement.get("clusterName", "unknown"),
+                    "main_python_file": pyspark.get("mainPythonFileUri", ""),
+                    "python_files": pyspark.get("pythonFileUris", []),
+                    "args": pyspark.get("args", []),
+                    "driver_output_uri": j.get("driverOutputResourceUri", ""),
+                })
         except Exception as e:
             jobs_error = f"JSON parse error on jobs output: {str(e)}"
     else:
@@ -351,6 +370,14 @@ def get_gcp_live_status() -> Dict[str, Any]:
         text=True,
     )
 
+    raw_bucket_url = f"gs://antifraud-data-{current_project}/raw/"
+    raw_storage_proc = subprocess.run(
+        ["gcloud", "storage", "ls", raw_bucket_url],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "query_duration_seconds": round(time.time() - start_time, 2),
@@ -358,20 +385,24 @@ def get_gcp_live_status() -> Dict[str, Any]:
         "region": "us-east1",
         "jobs": {
             "success": jobs_proc.returncode == 0,
-            "items": jobs_data,
+            "items": parsed_jobs,
+            "raw_items": jobs_data,
             "error": jobs_error,
             "raw_stderr": jobs_proc.stderr.strip(),
         },
         "clusters": {
             "success": clusters_proc.returncode == 0,
             "items": clusters_data,
+            "active_count": len(clusters_data),
             "error": clusters_error,
             "raw_stderr": clusters_proc.stderr.strip(),
         },
         "storage": {
             "bucket_queried": bucket_url,
-            "exists": storage_proc.returncode == 0,
-            "output": storage_proc.stdout.strip(),
+            "processed_exists": storage_proc.returncode == 0,
+            "processed_output": storage_proc.stdout.strip(),
+            "raw_exists": raw_storage_proc.returncode == 0,
+            "raw_output": raw_storage_proc.stdout.strip(),
             "raw_stderr": storage_proc.stderr.strip(),
         },
     }
