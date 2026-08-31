@@ -563,11 +563,11 @@
       left: 102%;
       top: 50%;
       transform: translateY(-50%);
-      width: 320px;
+      width: 360px;
       background-color: var(--bg-surface-elevated);
       border: 1px solid var(--border-subtle);
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-      padding: 12px 14px;
+      padding: 14px 16px;
       border-radius: 6px;
       font-size: 12px;
       color: var(--text-secondary);
@@ -586,10 +586,10 @@
       background-color: var(--bg-input);
       border: 1px solid var(--border-subtle);
       border-radius: 6px;
-      padding: 14px 16px;
+      padding: 16px 18px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
     }
 
     .decision-title {
@@ -602,7 +602,7 @@
     .decision-why {
       font-size: 13px;
       color: var(--text-secondary);
-      line-height: 1.5;
+      line-height: 1.6;
     }
   </style>
 </head>
@@ -656,19 +656,19 @@
         <div class="grid-3" style="margin-bottom: 20px;">
           <div class="metric-card">
             <div class="metric-label">Stage 01: Data Prep</div>
-            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Generate 30-day 10k transaction sample adhering to IBM AML schema.</p>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Generate 30-day 10,000 transaction sample adhering to IBM AML benchmark schema.</p>
             <button class="btn btn-primary" onclick="triggerScript('01_prepare_sample_data.py', this)">Run 01_prepare_sample_data.py</button>
           </div>
 
           <div class="metric-card">
             <div class="metric-label">Stage 02: Spark EDA</div>
-            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Inspect raw schema distributions and top mule accounts.</p>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Inspect raw schema distributions, class balance, and top mule accounts.</p>
             <button class="btn btn-secondary" onclick="triggerScript('02_spark_eda_basics.py', this)">Run 02_spark_eda_basics.py</button>
           </div>
 
           <div class="metric-card">
             <div class="metric-label">Stage 03: Feature Store</div>
-            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Compute rolling 1h/24h window behavioral features to Parquet.</p>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Compute rolling 1h/24h window behavioral features to Snappy Parquet.</p>
             <button class="btn btn-primary" onclick="triggerScript('03_build_features.py', this)">Run 03_build_features.py</button>
           </div>
 
@@ -680,7 +680,7 @@
 
           <div class="metric-card">
             <div class="metric-label">Stage 05: Graph Cycles</div>
-            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Detect 3-hop money laundering cycles via Spark self-joins.</p>
+            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">Detect 3-hop circular layering money laundering cycles via Spark self-joins.</p>
             <button class="btn btn-secondary" onclick="triggerScript('05_detect_cycles.py', this)">Run 05_detect_cycles.py</button>
           </div>
 
@@ -733,12 +733,12 @@
       </div>
     </div>
 
-    <!-- VIEW 4: Architecture & Decisions (NEW) -->
+    <!-- VIEW 4: Architecture & Decisions -->
     <div id="view-architecture" class="view-content">
       <div class="card">
         <div class="card-header">
-          <span class="card-title">1. End-to-End Pipeline Flow Diagram</span>
-          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Hover node for step details</span>
+          <span class="card-title">1. End-to-End Pipeline Architecture & Flow</span>
+          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Hover over any stage node for detailed engineering specification</span>
         </div>
 
         <div class="flow-diagram-container">
@@ -748,8 +748,10 @@
               <div class="flow-node-title">1. Raw CSV Ingestion</div>
               <div class="flow-node-meta">data/raw/HI-Small_Trans.csv (IBM AML) or ibm_aml_sample.csv</div>
             </div>
-            <span class="status-badge" style="font-size: 10px;">SOURCE</span>
-            <div class="flow-tooltip">Ingerează jurnale brute de tranzacții financiare în format CSV (eșantion de dezvoltare de 10k rânduri sau benchmark-ul real IBM AML de 5M+ rânduri).</div>
+            <span class="status-badge" style="font-size: 10px;">INGESTION</span>
+            <div class="flow-tooltip">
+              <strong>Raw CSV Ingestion:</strong> Ingests raw financial transaction logs from CSV files (5M+ rows in official IBM AML benchmark or 10k synthetic development dataset). Reads fields including Timestamp, Sender/Receiver Banks & Accounts, Amounts Paid/Received, and Currencies.
+            </div>
           </div>
 
           <div class="flow-connector">│<br>▼</div>
@@ -760,8 +762,10 @@
               <div class="flow-node-title">2. PySpark Validation & Cleaning</div>
               <div class="flow-node-meta">src/features.py (validate_raw_transactions)</div>
             </div>
-            <span class="status-badge" style="font-size: 10px;">CLEANING</span>
-            <div class="flow-tooltip">Execută validarea schemei, a valorilor non-negative și a cheilor nule (validate_raw_transactions), standardizând coloanele în format snake_case.</div>
+            <span class="status-badge" style="font-size: 10px;">VALIDATION</span>
+            <div class="flow-tooltip">
+              <strong>PySpark Data Validation & Schema Cleaning:</strong> Enforces schema integrity, non-negative amounts, and null key checks via <code>validate_raw_transactions</code>. Standardizes column headers to snake_case and converts raw ISO timestamps into UNIX epoch seconds (<code>timestamp_unix</code>) for deterministic range window joins.
+            </div>
           </div>
 
           <div class="flow-connector">│<br>▼</div>
@@ -773,7 +777,9 @@
               <div class="flow-node-meta">Window.rangeBetween(-86400, 0) & 3-hop Self-Joins</div>
             </div>
             <span class="status-badge" style="font-size: 10px;">FEATURES</span>
-            <div class="flow-tooltip">Calculează agregate temporale strict backward-looking (rangeBetween(-86400, 0)) pentru viteza contului (1h/24h) și identifică ciclurile scurte de stratificare A->B->C->A prin self-join-uri.</div>
+            <div class="flow-tooltip">
+              <strong>Window & Self-Join Transformations:</strong> Computes backward-looking rolling 1-hour and 24-hour account behavioral signals (<code>sender_tx_count_24h</code>, <code>in_out_ratio_24h</code>) using <code>rangeBetween(-86400, 0)</code>, guaranteeing zero future data leakage. Identifies 3-hop circular layering funds schemes ($A \rightarrow B \rightarrow C \rightarrow A$) through temporal Spark self-joins.
+            </div>
           </div>
 
           <div class="flow-connector">│<br>▼</div>
@@ -785,7 +791,9 @@
               <div class="flow-node-meta">data/processed/features.parquet (Snappy Compression)</div>
             </div>
             <span class="status-badge" style="font-size: 10px;">STORAGE</span>
-            <div class="flow-tooltip">Salvează caracteristicile în format columnar comprimat Snappy (features.parquet), optimizat pentru citire selectivă rapidă local sau pe GCS.</div>
+            <div class="flow-tooltip">
+              <strong>Columnar Parquet Feature Store:</strong> Persists engineered feature tables using Snappy compression to disk or Cloud Storage (<code>gs://.../processed/features.parquet/</code>), enabling fast columnar selective queries and high I/O throughput.
+            </div>
           </div>
 
           <div class="flow-connector">│<br>▼</div>
@@ -796,8 +804,10 @@
               <div class="flow-node-title">5. Temporal Train/Test Split</div>
               <div class="flow-node-meta">src/models.py (80% Train / 20% Test Chronological Cutoff)</div>
             </div>
-            <span class="status-badge" style="font-size: 10px;">VALIDATION</span>
-            <div class="flow-tooltip">Împarte datele strict cronologic (primele 80% train, ultimele 20% test) după timestamp, eliminând riscul de look-ahead bias sau data leakage.</div>
+            <span class="status-badge" style="font-size: 10px;">DATA SPLIT</span>
+            <div class="flow-tooltip">
+              <strong>Temporal Chronological Split:</strong> Sorts transactions strictly by timestamp and partitions the earliest 80% for training and the latest 20% for testing. Prevents look-ahead bias and temporal data leakage that occurs with standard random shuffling.
+            </div>
           </div>
 
           <div class="flow-connector">│<br>▼</div>
@@ -808,8 +818,10 @@
               <div class="flow-node-title">6. LightGBM + Optuna + MLflow</div>
               <div class="flow-node-meta">scripts/04_train_models.py (Threshold & Cost Tuning)</div>
             </div>
-            <span class="status-badge" style="font-size: 10px;">TRAINING</span>
-            <div class="flow-tooltip">Antrenează baseline-uri și LightGBM optimizat cu Optuna și Time-Series CV, verifică drift-ul KS, minimizează funcția de cost financiar ($50 FP / $500 FN) și loghează în MLflow.</div>
+            <span class="status-badge" style="font-size: 10px;">MODELING</span>
+            <div class="flow-tooltip">
+              <strong>Model Training & Cost Optimization:</strong> Evaluates baseline models, conducts Optuna hyperparameter optimization with 5-fold Time-Series CV, executes Kolmogorov-Smirnov concept drift checks, optimizes decision threshold against business financial loss ($50 FP / $500 FN), and logs all runs to MLflow.
+            </div>
           </div>
 
           <div class="flow-connector">│<br>▼</div>
@@ -821,73 +833,91 @@
               <div class="flow-node-meta">src/api.py (Docker + GitHub Actions CI)</div>
             </div>
             <span class="status-badge online" style="font-size: 10px;">SERVING</span>
-            <div class="flow-tooltip">Microserviciu containerizat în Docker pentru scorare în timp real, furnizând vectori SHAP și explicații de risc în limbaj natural, validat în GitHub Actions.</div>
+            <div class="flow-tooltip">
+              <strong>REST API & Real-time Explainability:</strong> Containerized FastAPI microservice exposing <code>POST /predict</code>. Evaluates transactions using TreeExplainer SHAP attribution vectors and translates risk drivers into natural language human-readable narrative explanations for AML compliance officers.
+            </div>
           </div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <span class="card-title">2. Technical Decisions & Rationale</span>
-          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Decizie ➔ Motivație</span>
+          <span class="card-title">2. Key Technical Decisions & Engineering Rationale</span>
+          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Architectural Trade-offs (Decision ➔ Rationale)</span>
         </div>
 
         <div class="grid-2">
           <div class="decision-card">
-            <div class="decision-title">De ce Split Temporal (nu Random)?</div>
-            <div class="decision-why">Previne data leakage: modelele de serie de timp nu trebuie să folosească tranzacții din viitor pentru a prezice trecutul.</div>
+            <div class="decision-title">Why Temporal Split (Not Random)?</div>
+            <div class="decision-why">
+              Financial fraud detection operates strictly on time-series transaction streams. Random splitting introduces look-ahead bias where models learn patterns from future transactions to classify past transactions. A strict chronological 80/20 split ensures evaluation mirrors real production conditions where future data is unknown.
+            </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title">De ce LightGBM (nu Deep Learning)?</div>
-            <div class="decision-why">Eficiență pe date tabulare dezechilibrate, permițând ponderarea clasei minoritare prin <code>scale_pos_weight</code>.</div>
+            <div class="decision-title">Why LightGBM (Not Deep Learning)?</div>
+            <div class="decision-why">
+              Gradient Boosted Decision Trees (GBDT) consistently outperform deep neural networks on tabular financial data with heterogeneous feature scales and extreme class imbalance (~0.1% fraud rate). LightGBM offers native support for class weighting (<code>scale_pos_weight</code>), fast training speed, and direct integration with TreeExplainer SHAP.
+            </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title">De ce format Parquet (nu CSV)?</div>
-            <div class="decision-why">Stocare columnară cu compresie Snappy, optimizată pentru interogări paralele și citire selectivă.</div>
+            <div class="decision-title">Why Parquet Format (Not CSV)?</div>
+            <div class="decision-why">
+              Parquet is a columnar storage format with Snappy compression. It enables column projection pushdown (reading only required feature columns instead of parsing entire lines) and predicate pushdown, drastically reducing memory footprint and disk I/O when processing millions of transactions in PySpark.
+            </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title">De ce spark.sql.shuffle.partitions = 4 local?</div>
-            <div class="decision-why">Se potrivește cu numărul de nuclee CPU fizice locale (4 core-uri), reducând overhead-ul de programare a thread-urilor JVM.</div>
+            <div class="decision-title">Why spark.sql.shuffle.partitions = 4 Locally?</div>
+            <div class="decision-why">
+              PySpark defaults to 200 shuffle partitions for distributed clusters. On a local 4-core machine, 200 partitions cause severe JVM thread scheduling overhead and generate hundreds of empty partition tasks during window transformations. Tuning to 4 matches physical CPU cores and minimizes scheduling overhead.
+            </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title">De ce PySpark (nu pandas)?</div>
-            <div class="decision-why">Scalabilitate pentru volume mari de tranzacții (5M+ rânduri în IBM AML benchmark) și execuție distribuită pe clustere Dataproc.</div>
+            <div class="decision-title">Why PySpark (Not Pandas)?</div>
+            <div class="decision-why">
+              While Pandas is constrained to single-node memory and crashes on large multi-gigabyte transaction datasets, PySpark provides horizontal scalability across distributed compute nodes (such as GCP Dataproc) and handles window aggregations across 5M+ rows without memory exhaustion.
+            </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title">De ce prag optimizat pe cost de business (nu 0.5 default)?</div>
-            <div class="decision-why">Asimetria costurilor reale de business: alarmele false (FP) costă $50 în investigație, iar fraudele scăpate (FN) costă $500 în pierderi directe.</div>
+            <div class="decision-title">Why Business Cost-Optimized Threshold (Not 0.5 Default)?</div>
+            <div class="decision-why">
+              Standard classification threshold (0.50) assumes symmetric error costs. In financial crime detection, costs are highly asymmetric: a False Positive costs ~$50 in analyst review time, while a False Negative (missed money laundering) costs ~$500 in direct loss and regulatory penalties. Optimizing the threshold directly against total business loss minimizes financial risk.
+            </div>
           </div>
 
           <div class="decision-card" style="grid-column: span 2;">
-            <div class="decision-title">De ce Self-Join Spark (nu bibliotecă dedicată de graf)?</div>
-            <div class="decision-why">Izolează ciclurile scurte de transferuri (3-hop) în cadrul aceluiași pipeline Spark SQL, fără complexitatea adăugată a unui framework extern de grafuri.</div>
+            <div class="decision-title">Why Spark Self-Joins for Cycle Detection (Not External Graph Database)?</div>
+            <div class="decision-why">
+              Short-path circular layering schemes (3-hop $A \rightarrow B \rightarrow C \rightarrow A$) within a 24-hour window can be isolated directly within the existing PySpark SQL engine via indexed self-joins. This avoids adding the operational overhead, data movement, and infrastructure maintenance of a separate graph database or heavy GraphFrames dependencies for a localized velocity signal.
+            </div>
           </div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <span class="card-title">3. Known Limitations</span>
-          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Strict din README.md Secțiunea 8</span>
+          <span class="card-title">3. Known Limitations & Deliberately Skipped Extensions</span>
+          <span style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted);">Strictly Extracted from README.md Section 8</span>
         </div>
 
         <div style="display: flex; flex-direction: column; gap: 14px; font-size: 13px; color: var(--text-secondary);">
           <div class="decision-card">
-            <div class="decision-title" style="color: var(--status-warning);">Discrepanța de performanță Synthetic vs Real</div>
-            <div class="decision-why">Setul sintetic determinist are separabilitate aproape perfectă (PR-AUC ≈ 1.0), în timp ce pe date reale zgomotoase (<code>HI-Small_Trans.csv</code>) PR-AUC coboară la valori realiste (≈ 0.5840) din cauza suprapunerii distribuțiilor.</div>
+            <div class="decision-title" style="color: var(--status-warning);">Synthetic vs Real Dataset Performance Discrepancy</div>
+            <div class="decision-why">
+              Synthetic data generated with deterministic rules yields near-perfect separability (PR-AUC ~1.0). On actual noisy financial transaction data (<code>HI-Small_Trans.csv</code>), PR-AUC drops to realistic levels (~0.5840) due to complex real-world transaction patterns and overlapping feature distributions.
+            </div>
           </div>
 
           <div class="decision-card">
-            <div class="decision-title" style="color: var(--text-primary);">Extensii omise deliberat</div>
+            <div class="decision-title" style="color: var(--text-primary);">Deliberately Skipped Extensions</div>
             <div class="decision-why">
-              <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 6px; margin-top: 6px;">
-                <li><strong>Permutation Importance:</strong> Omis în favoarea SHAP TreeExplainer din motive de eficiență computațională.</li>
-                <li><strong>Probability Calibration:</strong> S-au folosit direct marjele brute LightGBM; calibrarea izotonică a fost amânată.</li>
+              <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px; margin-top: 6px;">
+                <li><strong>Permutation Importance:</strong> Omitted in favor of SHAP tree explainers due to computational efficiency and exact tree path attribution.</li>
+                <li><strong>Probability Calibration:</strong> Raw LightGBM margin outputs were used directly; isotonic calibration was deferred.</li>
                 <li><strong>Model Ensembling:</strong> Omitted to maintain low inference latency for FastAPI container serving.</li>
               </ul>
             </div>
